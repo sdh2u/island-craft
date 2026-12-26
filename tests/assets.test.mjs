@@ -38,8 +38,8 @@ function getNodeWorldYBounds(json) {
   return res;
 }
 
-test('all 12 active Blender GLB assets exist and have valid glTF binary headers', () => {
-  assert.equal(MODEL_FILES.length, 12);
+test('all 8 active pure-nature Blender GLB assets exist and have valid glTF binary headers', () => {
+  assert.equal(MODEL_FILES.length, 8);
   for (const name of MODEL_FILES) {
     const fp = path.join(process.cwd(), 'assets', 'models', name);
     assert.ok(fs.existsSync(fp), `Missing GLB: ${name}`);
@@ -49,7 +49,7 @@ test('all 12 active Blender GLB assets exist and have valid glTF binary headers'
   }
 });
 
-test('broadleaf tree, pine tree, and windmill GLBs have grounded origins with zero detached canopies or rotors', () => {
+test('broadleaf tree and pine tree GLBs have grounded origins with zero detached canopies', () => {
   const broadJson = parseGlbJson(fs.readFileSync(path.join(process.cwd(), 'assets', 'models', 'tree_broadleaf.glb')));
   const broadB = getNodeWorldYBounds(broadJson);
   assert.ok(Math.abs(broadB.SM_TreeBroadleaf.minY) < 0.05, `trunk base not grounded: ${broadB.SM_TreeBroadleaf.minY}`);
@@ -68,14 +68,6 @@ test('broadleaf tree, pine tree, and windmill GLBs have grounded origins with ze
   assert.ok(
     pineB.SM_TreePine_Canopy.minY < pineB.SM_TreePine.maxY - 0.6,
     `pine canopy detached from trunk`
-  );
-
-  const wmJson = parseGlbJson(fs.readFileSync(path.join(process.cwd(), 'assets', 'models', 'windmill.glb')));
-  const wmB = getNodeWorldYBounds(wmJson);
-  assert.ok(Math.abs(wmB.SM_Windmill.minY) < 0.05, `windmill tower not grounded: ${wmB.SM_Windmill.minY}`);
-  assert.ok(
-    Math.abs(wmB.WindmillBlades.ty - 10.6) < 0.25,
-    `windmill blades hub detached from shaft top: ty=${wmB.WindmillBlades.ty}`
   );
 });
 

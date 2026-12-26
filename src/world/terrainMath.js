@@ -16,26 +16,16 @@ export const POND_CENTER = { x: 18.0, yB: -8.0, rx: 16.5, ry: 6.8 };
 
 export const LANDMARKS = {
   heroSpawn: { x: -1.2, yB: -49.5, name: '野花草海起点' },
-  village: { x: -26.0, yB: 24.0, name: '红顶海岛村落' },
-  windmill: { x: 36.0, yB: 16.0, name: '白帆高地风车' },
+  westGrove: { x: -32.0, yB: 22.0, name: '林间风谷草坡' },
+  eastHill: { x: 36.0, yB: 16.0, name: '向阳翠绿高地' },
   pond: { x: 18.0, yB: -8.0, name: '镜面淡水池' },
   cove: { x: 0.0, yB: -90.0, name: '金沙海湾' },
   pier: { x: 6.0, yB: -102.0, name: '海湾木栈道' },
   snowPeak: { x: 0.0, yB: 138.0, name: '云雾雪顶主峰' }
 };
 
-// Building pads where meadow grass clears neatly around cottage & windmill foundations
-export const CLEAR_PADS = [
-  { x: -22.0, yB: 22.0, r: 5.8 },
-  { x: -30.5, yB: 25.5, r: 6.5 },
-  { x: -39.0, yB: 20.5, r: 5.5 },
-  { x: -14.5, yB: 28.0, r: 5.5 },
-  { x: -46.0, yB: 29.0, r: 5.8 },
-  { x: -25.5, yB: 29.5, r: 4.5 },
-  { x: 18.0, yB: 20.0, r: 5.4 },
-  { x: 25.5, yB: 15.0, r: 5.4 },
-  { x: 36.0, yB: 16.0, r: 6.2 }
-];
+// Pure uninterrupted wildflower meadow across the entire valley (no buildings/windmill pads)
+export const CLEAR_PADS = [];
 
 export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;

@@ -12,8 +12,8 @@ import { AmbientAudio } from './audio/ambientAudio.js';
 // Curated scenic viewpoint teleports (all verified strictly on dry land / wooden pier!)
 const SCENIC_SPOTS = {
   heroSpawn: { x: HERO_DEFAULT.x, z: HERO_DEFAULT.z, yaw: HERO_DEFAULT.yaw, pitch: HERO_DEFAULT.camPitch, label: '野花草海起点' },
-  village: { x: -16.5, z: -12.0, yaw: 0.42, pitch: 0.05, label: '红顶海岛村落' },
-  windmill: { x: 26.5, z: -6.5, yaw: -0.45, pitch: 0.08, label: '白帆高地风车' },
+  westGrove: { x: -24.0, z: -12.0, yaw: 0.42, pitch: 0.05, label: '林间风谷草坡' },
+  eastHill: { x: 26.5, z: -6.5, yaw: -0.45, pitch: 0.08, label: '向阳翠绿高地' },
   pond: { x: 5.5, z: 16.5, yaw: -0.55, pitch: 0.06, label: '镜面淡水池' },
   cove: { x: -4.0, z: 92.0, yaw: Math.PI + 0.46, pitch: -0.04, label: '金沙海湾栈道' }
 };
@@ -508,9 +508,6 @@ class GhibliIslandApp {
       this.worldAssets.pondMat.uniforms.uTime.value = this.elapsed;
       for (const fm of this.worldAssets.foliageMaterials) {
         fm.uniforms.uTime.value = this.elapsed;
-      }
-      if (this.worldAssets.windmillBlades) {
-        this.worldAssets.windmillBlades.rotation.z += dt * 0.72;
       }
       if (this.worldAssets.sailboat) {
         this.worldAssets.sailboat.position.y = -0.12 + Math.sin(this.elapsed * 1.4) * 0.14;
