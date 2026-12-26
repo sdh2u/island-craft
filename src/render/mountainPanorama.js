@@ -2,15 +2,16 @@ import * as THREE from 'three';
 import { clamp, smoothstep, gauss2 } from '../world/terrainMath.js';
 
 // Pre-baked Distant Mountain Heightmap + Sharp Ridged-Noise Raymarching -> 4K 360-deg Panorama Strip.
-// Calibrated to Studio Ghibli layered alpine vista proportions:
-//   - Layer 1 (near-mid): Sculpted undulating sunlit/shaded green mountain ridges right behind the dark pine belt
-//   - Layer 2 (mid-far):  Atmospheric pastel blue-green secondary mountain range + rocky flanking peaks
-//   - Layer 3 (iconic):   Broad sculptural triangular alpine snow-and-rock massif rising behind a bright cloud collar!
+// Sculpted for authentic Studio Ghibli / Japanese Alps hand-painted mountain linework:
+//   - Range 1 (near-mid, r ~ 0.36..0.52): Balanced, continuous sweeping green foothill range framing left & right
+//     valley wings with crisp sunlit diagonal spurs & cool blue-green shadow hollows.
+//   - Range 2 (mid-far, r ~ 0.56..0.72): Soft atmospheric sage-blue mountain ridge flowing smoothly behind saddles.
+//   - Range 3 (iconic, r ~ 0.78..0.88): Sharp, noble concave alpine snow-and-rock massif with radial arête ribs
+//     and a dramatic sunlit-right vs cool-slate-left summit ridge spine (ZERO blunt mounds or detached cupcakes!).
 // Baked ONCE on GPU via WebGL2 MRT into 3 synchronized 4096x1024 RGBA strips:
 //   - litTex:   RGB = 亮色 (Lit Albedo), A = Silhouette Mask
 //   - darkTex:  RGB = 暗色 (Shadow Albedo), A = 雾度 (Atmospheric Distance & Layer Depth)
 //   - lightTex: RGB = 锐利分面世界法线 (N*0.5+0.5), A = 基准受光/脊线高光 (Lit Weight)
-// Switching Afternoon / Morning / Sunset (T key) relights the entire 360-deg horizon in real time with ZERO re-baking!
 
 export const PANO_WIDTH = 4096;
 export const PANO_HEIGHT = 1024;
@@ -39,10 +40,10 @@ function valueNoise(x, y) {
   return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
 }
 
-// Sharp ridged multifractal noise (1 - |2n - 1|)^2 for crisp faceted alpine mountain arêtes & sunlit ridges!
+// Sharp ridged multifractal noise (1 - |2n - 1|)^2 for crisp faceted alpine arêtes & clean sunlit ridges
 export function ridgedNoise(x, y, octaves = 4) {
   let sum = 0.0;
-  let amp = 0.55;
+  let amp = 0.56;
   let freq = 1.0;
   let weight = 1.0;
   let norm = 0.0;
@@ -53,15 +54,15 @@ export function ridgedNoise(x, y, octaves = 4) {
     let r = 1.0 - Math.abs(n * 2.0 - 1.0);
     r = r * r;
     r *= weight;
-    weight = clamp(r * 1.85, 0.25, 1.0);
+    weight = clamp(r * 1.80, 0.28, 1.0);
     sum += r * amp;
     norm += amp;
     const nx = px * 0.80 - py * 0.60;
     const ny = px * 0.60 + py * 0.80;
     px = nx;
     py = ny;
-    freq *= 2.08;
-    amp *= 0.48;
+    freq *= 2.04;
+    amp *= 0.46;
   }
   return sum / Math.max(norm, 1e-5);
 }
@@ -75,102 +76,130 @@ function smoothFbm(x, y, octaves = 3) {
     sum += valueNoise(x * freq, y * freq) * amp;
     norm += amp;
     amp *= 0.48;
-    freq *= 2.02;
+    freq *= 2.0;
   }
   return sum / norm;
+}
+
+// Sharp sculptural alpine pyramid with graceful concave sweeping flanks & radial arête ribs!
+function sculptedAlpinePeak(wx, wz, cx, cz, rx, rz, power = 1.62) {
+  const dx = wx - cx;
+  const dz = wz - cz;
+  const d = Math.hypot(dx / rx, dz / rz);
+  if (d >= 1.0) return 0.0;
+
+  // Radial arêtes (crisp dramatic granite ribs sweeping down from summit -> left ridge, right ridge, front spine!)
+  const ang = Math.atan2(dz, dx);
+  // 5 major radiating alpine ribs slightly curved by radial distance for authentic geologic flow!
+  const ribPhase = ang * 4.0 + d * 1.8 - 0.55;
+  const areteRibs = 1.0 - Math.abs(Math.sin(ribPhase));
+  // Sharp main front-facing central ridge spine descending slightly diagonally so right=lit, left=shadow!
+  const spineDist = Math.abs(dx - dz * 0.16);
+  const centralSpine = Math.exp(-Math.pow(spineDist / (0.042 + d * 0.055), 2.0)) * smoothstep(0.0, 0.35, Math.max(0.0, dz));
+
+  const concaveProfile = Math.pow(1.0 - d, power);
+  const ribMod = 0.86 + 0.18 * areteRibs * smoothstep(0.08, 0.55, d) + 0.14 * centralSpine * (1.0 - d);
+  return concaveProfile * ribMod;
 }
 
 // Evaluates the pre-baked 360-deg layered Studio Ghibli mountain field in normalized ring space [-1, +1]^2
 // North (hero forward view) = wz < 0, East = +wx, West = -wx, South (open cove sea) = wz > 0
 export function sampleDistantMountainField(wx, wz) {
   const r = Math.hypot(wx, wz);
-  const innerMask = smoothstep(0.20, 0.32, r);
-  const outerMask = 1.0 - smoothstep(0.88, 0.99, r);
+  const innerMask = smoothstep(0.22, 0.34, r);
+  const outerMask = 1.0 - smoothstep(0.89, 0.99, r);
   const ringMask = innerMask * outerMask;
   if (ringMask <= 0.0001) {
     return { height: 0.0, rockiness: 0.0, snow: 0.0, layer: 0.0 };
   }
 
-  const ridgeBroad = ridgedNoise(wx * 4.6 + 2.3, wz * 4.6 - 1.7, 4);
-  const ridgeSharp = ridgedNoise(wx * 9.8 - 4.9, wz * 9.8 + 3.2, 3);
-  const hillFold = ridgedNoise(wx * 3.8 - 1.2, wz * 3.8 + 2.6, 3);
-  const softRoll = smoothFbm(wx * 2.8 + 1.4, wz * 2.8 + 4.8, 3);
+  // Azimuth around horizon: 0 = North (-Z), +PI/2 = East (+X), -PI/2 = West (-X)
+  const az = Math.atan2(wx, -wz);
+  const northArc = smoothstep(2.38, 0.62, Math.abs(az));
 
-  const northBias = smoothstep(0.32, -0.30, wz / Math.max(r, 0.001));
+  const ridgeBroad = ridgedNoise(wx * 3.6 + 1.9, wz * 3.6 - 1.4, 3);
+  const ridgeCrisp = ridgedNoise(wx * 7.6 - 3.6, wz * 7.6 + 2.3, 3);
+  const spurFolds  = ridgedNoise(wx * 4.8 + wz * 1.8 + 0.5, wz * 4.8 - wx * 1.8 - 1.1, 3);
+  const gentleRoll = smoothFbm(wx * 2.2 + 1.2, wz * 2.2 + 4.1, 2);
 
-  // --- LAYER 1 (Near-Mid, r ~ 0.34..0.52): Sculpted undulating sunlit/shaded green mountain ridges! ---
-  // Notice: strong ridge folds + undulating crests (~5°..10° elevation) instead of bald uniform green blobs!
-  const nearRingEnv = Math.exp(-Math.pow((r - 0.42) / 0.11, 2.0)) * (0.28 + 0.72 * northBias);
-  // Broad rhythmic wave of distinct green hills flanking left & right with a lower panoramic pass in front of the snow peak
-  const hillCrests =
-    0.72 +
-    0.34 * Math.sin(wx * 7.8 + 1.1) +
-    0.22 * Math.cos(wx * 13.5 - 0.6);
-  const centerPass = 1.0 - 0.30 * gauss2(wx + 0.02, wz + 0.42, 0.16, 0.15);
+  // --- RANGE 1 (Near-Mid, r ~ 0.36..0.52): Balanced flowing green foothill range cradling left & right valley wings! ---
+  const nearEnv = Math.exp(-Math.pow((r - 0.44) / 0.105, 2.0)) * (0.28 + 0.72 * northArc);
+  // Symmetric yet organic valley saddle right in front of the central alpine peak, rising gracefully on BOTH left & right!
+  const leftWing  = 0.38 * Math.exp(-Math.pow((az + 0.46) / 0.34, 2.0));
+  const rightWing = 0.42 * Math.exp(-Math.pow((az - 0.44) / 0.34, 2.0));
+  const centerDip = 1.0 - 0.28 * Math.exp(-Math.pow((az + 0.01) / 0.26, 2.0));
+  const hillRhythm = 0.78 + leftWing + rightWing + 0.16 * Math.sin(az * 5.0 + 0.8) + 0.10 * Math.cos(az * 8.0 - 0.4);
   const nearGreenH =
-    nearRingEnv *
-    centerPass *
-    clamp(hillCrests, 0.52, 1.32) *
-    (0.036 + hillFold * 0.044 + softRoll * 0.024);
+    nearEnv *
+    centerDip *
+    clamp(hillRhythm, 0.56, 1.36) *
+    (0.036 + spurFolds * 0.034 + gentleRoll * 0.016);
 
-  // --- LAYER 2 (Mid-Far, r ~ 0.54..0.72): Secondary misty pastel blue-green mountain range + flanking rocky crags! ---
-  const midRingEnv = Math.exp(-Math.pow((r - 0.62) / 0.12, 2.0)) * (0.22 + 0.78 * northBias);
+  // --- RANGE 2 (Mid-Far, r ~ 0.56..0.72): Graceful sweeping atmospheric sage-blue secondary range ---
+  const midEnv = Math.exp(-Math.pow((r - 0.64) / 0.115, 2.0)) * (0.34 + 0.66 * northArc);
+  const midSweep =
+    0.84 +
+    0.26 * Math.sin(az * 3.0 - 0.8) +
+    0.16 * Math.cos(az * 5.0 + 0.9);
+  const massifClear = 1.0 - 0.34 * Math.exp(-Math.pow((az + 0.01) / 0.26, 2.0));
   const midRangeH =
-    midRingEnv *
-    (0.064 + ridgeBroad * 0.072 + ridgeSharp * 0.018) *
-    (0.76 + 0.36 * Math.cos(wx * 6.4 - 0.9));
+    midEnv *
+    massifClear *
+    clamp(midSweep, 0.52, 1.22) *
+    (0.058 + ridgeBroad * 0.046 + gentleRoll * 0.012);
 
-  // Flanking scenic East/West green coastal ranges + low Southern archipelago horizon islands
-  const eastCoastH = gauss2(wx - 0.62, wz + 0.04, 0.24, 0.38) * (0.046 + ridgeBroad * 0.048);
-  const westCoastH = gauss2(wx + 0.62, wz + 0.02, 0.24, 0.38) * (0.048 + ridgeBroad * 0.050);
+  // Serene low distant southern archipelago horizon islands
   const southArchH =
-    (gauss2(wx - 0.38, wz - 0.74, 0.18, 0.11) + gauss2(wx + 0.44, wz - 0.72, 0.19, 0.11)) *
-    (0.038 + ridgeBroad * 0.026);
+    (gauss2(wx - 0.36, wz - 0.73, 0.20, 0.11) + gauss2(wx + 0.42, wz - 0.72, 0.22, 0.11)) *
+    (0.036 + ridgeBroad * 0.022);
 
-  // --- LAYER 3 (Distant Iconic Alpine Massif, r ~ 0.76): Broad sculptural triangular snow-and-rock peak! ---
-  // Broad majestic base (rx = 0.34!) + sharp triangular crest (pow 1.12 -> crisp alpine triangle, NOT a narrow thumb!)
-  const dPeak = Math.hypot((wx + 0.015) / 0.34, (wz + 0.76) / 0.22);
-  const triCore = Math.pow(Math.max(0.0, 1.0 - dPeak), 1.14);
-  // Asymmetric jagged alpine ridges & left shoulder spur matching the Ghibli reference mountain!
-  const spurLeft = Math.pow(Math.max(0.0, 1.0 - Math.hypot((wx + 0.18) / 0.20, (wz + 0.74) / 0.16)), 1.22) * 0.175;
-  const spurRight = Math.pow(Math.max(0.0, 1.0 - Math.hypot((wx - 0.16) / 0.18, (wz + 0.75) / 0.15)), 1.25) * 0.155;
-  // Crisp flanking rocky alpine peaks visible in the distance on right-center & far-left!
-  const distantCragR = Math.pow(Math.max(0.0, 1.0 - Math.hypot((wx - 0.36) / 0.18, (wz + 0.72) / 0.15)), 1.20) * 0.158 * (0.72 + 0.44 * ridgeBroad);
-  const distantCragL = Math.pow(Math.max(0.0, 1.0 - Math.hypot((wx + 0.42) / 0.20, (wz + 0.70) / 0.16)), 1.22) * 0.152 * (0.72 + 0.44 * ridgeBroad);
+  // --- RANGE 3 (Iconic Distant Alpine Massif, r ~ 0.77..0.85): Crisp, noble, sharp concave alpine pyramid! ---
+  // Notice: sleek sharp Matterhorn/Ghibli silhouette (rx = 0.23, power = 1.62) tapering gracefully into connected shoulders!
+  // ZERO detached mini-cupcake peaks on the sides!
+  const mainPeak =
+    sculptedAlpinePeak(wx, wz, -0.015, -0.76, 0.25, 0.19, 1.56) *
+    0.292 *
+    (0.78 + 0.26 * ridgeBroad + 0.12 * ridgeCrisp);
 
-  const centralMassifH = Math.max(
-    triCore * 0.258 * (0.74 + 0.38 * ridgeBroad + 0.16 * ridgeSharp),
-    spurLeft * (0.76 + 0.38 * ridgeBroad),
-    spurRight * (0.76 + 0.38 * ridgeBroad)
-  );
+  // Smoothly merged sweeping west & east descending ridge arms (seamlessly attached to the main peak base!)
+  const westArm =
+    sculptedAlpinePeak(wx, wz, -0.14, -0.76, 0.19, 0.15, 1.65) *
+    0.155 *
+    (0.80 + 0.28 * ridgeBroad);
+  const eastArm =
+    sculptedAlpinePeak(wx, wz, 0.12, -0.77, 0.18, 0.15, 1.65) *
+    0.148 *
+    (0.80 + 0.28 * ridgeBroad);
 
-  const distantAlpineH = Math.max(centralMassifH, distantCragR, distantCragL, midRangeH, eastCoastH, westCoastH, southArchH);
-  const height = Math.max(nearGreenH, distantAlpineH) * ringMask;
+  const centralMassifH = Math.max(mainPeak, westArm, eastArm);
 
-  // Separate nearer green mountain ridges (rockiness ~ 0) from crisp faceted alpine massifs (rockiness -> 1)!
-  const isNearGreen = nearGreenH >= distantAlpineH * 0.98;
-  const rockiness = isNearGreen
-    ? clamp((hillFold - 0.65) * 0.35, 0.0, 0.22)
-    : clamp(
-        smoothstep(0.092, 0.158, height + (ridgeBroad - 0.46) * 0.055) +
-          smoothstep(0.66, 0.80, r) * 0.42 * smoothstep(0.08, 0.14, height),
+  const farH = Math.max(centralMassifH, midRangeH, southArchH);
+  const height = Math.max(nearGreenH, farH) * ringMask;
+
+  // Clean layer classification:
+  const isNearGreen = nearGreenH >= farH * 0.99;
+  const isMassif = !isNearGreen && centralMassifH >= midRangeH * 0.96;
+
+  let rockiness = 0.0;
+  if (isMassif) {
+    rockiness = clamp(smoothstep(0.075, 0.135, height + (ridgeBroad - 0.46) * 0.038), 0.28, 1.0);
+  } else if (!isNearGreen) {
+    rockiness = clamp(smoothstep(0.118, 0.165, height + (ridgeBroad - 0.50) * 0.025), 0.0, 0.26);
+  }
+
+  // Dramatic alpine snow crowning upper peak facets while exposing bold dark granite arêtes & shadowed rock faces!
+  const massifCore = smoothstep(0.24, 0.04, Math.abs(wx + 0.015)) * smoothstep(-0.58, -0.70, wz);
+  const snow = isMassif
+    ? clamp(
+        smoothstep(0.128, 0.198, height + (ridgeBroad - 0.44) * 0.056 + (ridgeCrisp - 0.48) * 0.024) *
+          (0.45 + 0.55 * massifCore),
         0.0,
         1.0
-      );
+      )
+    : 0.0;
 
-  // Patchy alpine snow clinging to high ridges & faces of the central massif (leaving dramatic dark rock gullies!)
-  const peakProximity = smoothstep(0.36, 0.08, Math.abs(wx + 0.015)) * smoothstep(-0.52, -0.68, wz);
-  const snow = isNearGreen
-    ? 0.0
-    : clamp(
-        smoothstep(0.145, 0.205, height + (ridgeBroad - 0.44) * 0.068 + (ridgeSharp - 0.48) * 0.032) *
-          (0.35 + 0.65 * peakProximity),
-        0.0,
-        1.0
-      );
-
-  // Layer depth (0 = near green ridge -> 0.5 = mid pastel range -> 1.0 = distant snow peak behind cloud collar)
-  const layer = clamp(smoothstep(0.34, 0.78, r), 0.0, 1.0);
+  // Depth layer (0 = near green foothills, 0.5 = mid misty range, 1.0 = distant alpine massif)
+  const layer = isNearGreen ? 0.08 : isMassif ? 0.95 : clamp(smoothstep(0.46, 0.72, r) * 0.65, 0.35, 0.65);
 
   return { height, rockiness, snow, layer };
 }
@@ -290,16 +319,17 @@ export function bakeMountainPanoramaStrips(renderer, width = PANO_WIDTH, height 
         return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
       }
 
+      // Clean bold anisotropic mountain ridges stretched along slope direction (crisp diagonal alpine facets!)
       float ridgedFacet(vec2 p) {
         float sum = 0.0;
-        float amp = 0.56;
+        float amp = 0.66;
         mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
           float n = facetNoise(p);
           float r = 1.0 - abs(n * 2.0 - 1.0);
           sum += (r * r) * amp;
-          p = rot * p * 2.06;
-          amp *= 0.48;
+          p = rot * p * 2.02;
+          amp *= 0.40;
         }
         return sum;
       }
@@ -307,24 +337,27 @@ export function bakeMountainPanoramaStrips(renderer, width = PANO_WIDTH, height 
       vec4 evalField(vec2 wPos) {
         vec4 hm = sampleHmBilinear(wPos);
         if (hm.r <= 0.0005) return vec4(0.0);
-        float rfMacro = ridgedFacet(wPos * 11.5 + vec2(1.6, -1.2));
-        float rfCrisp = ridgedFacet(wPos * 23.0 - vec2(4.1, 2.5));
-        float rf = rfMacro * 0.66 + rfCrisp * 0.34;
-        // Sculpted crisp ridges on both rolling green hills AND dramatic rocky alpine peaks!
-        float facetAmp = mix(0.014, 0.044, hm.g);
-        float h = hm.r + (rf - 0.44) * facetAmp * smoothstep(0.010, 0.070, hm.r);
-        // Sculptural patchy alpine snow streaks along sunlit upper ridges (exposing dark alpine crags!)
-        float snow = clamp(hm.b + (rfMacro - 0.48) * 0.72 * smoothstep(0.08, 0.16, h), 0.0, 1.0);
+        // Stretch ridge lookup slightly along X vs Z so vertical/diagonal alpine arêtes read razor-clean!
+        float rfBroad = ridgedFacet(wPos * vec2(8.6, 5.4) + vec2(1.4, -1.1));
+        float rfMid   = ridgedFacet(wPos * vec2(15.5, 10.5) - vec2(3.2, 2.1));
+        float rf = rfBroad * 0.74 + rfMid * 0.26;
+
+        float facetAmp = mix(0.009, 0.026, hm.g);
+        float h = hm.r + (rf - 0.45) * facetAmp * smoothstep(0.012, 0.068, hm.r);
+
+        // Bold patchy alpine snow clinging to sunlit arêtes while leaving steep dark granite faces exposed!
+        float snow = clamp(hm.b + (rfBroad - 0.46) * 0.58 * smoothstep(0.09, 0.16, h), 0.0, 1.0);
         return vec4(h, hm.g, snow, hm.a);
       }
 
       vec3 calcFacetNormal(vec2 wPos) {
-        float eps = 0.0019;
+        float eps = 0.0022;
         float hL = evalField(wPos - vec2(eps, 0.0)).r;
         float hR = evalField(wPos + vec2(eps, 0.0)).r;
         float hD = evalField(wPos - vec2(0.0, eps)).r;
         float hU = evalField(wPos + vec2(0.0, eps)).r;
-        return normalize(vec3((hL - hR) * 1.65, 2.0 * eps, (hD - hU) * 1.65));
+        // Bold lateral gradient gives crisp vertical/diagonal light-vs-shadow alpine planes!
+        return normalize(vec3((hL - hR) * 2.55, 2.0 * eps, (hD - hU) * 1.95));
       }
 
       void main() {
@@ -334,13 +367,13 @@ export function bakeMountainPanoramaStrips(renderer, width = PANO_WIDTH, height 
         vec3 rayDir = vec3(sin(az) * cosE, sin(elev), -cos(az) * cosE);
         vec3 rayOrigin = vec3(0.0, 0.012, 0.0);
 
-        float t = 0.18;
+        float t = 0.20;
         float tMax = 0.99;
-        float dt = 0.0062;
+        float dt = 0.0054;
         bool hit = false;
         float tPrev = t;
 
-        for (int i = 0; i < 136; i++) {
+        for (int i = 0; i < 152; i++) {
           vec3 p = rayOrigin + rayDir * t;
           float fH = evalField(p.xz).r;
           if (p.y <= fH && fH > 0.001) {
@@ -348,8 +381,8 @@ export function bakeMountainPanoramaStrips(renderer, width = PANO_WIDTH, height 
             break;
           }
           tPrev = t;
-          float gap = max(0.0035, p.y - fH);
-          t += min(dt + t * 0.0035, max(0.0038, gap * 0.40));
+          float gap = max(0.0028, p.y - fH);
+          t += min(dt + t * 0.0028, max(0.0030, gap * 0.36));
           if (t > tMax) break;
         }
 
@@ -360,10 +393,10 @@ export function bakeMountainPanoramaStrips(renderer, width = PANO_WIDTH, height 
           return;
         }
 
-        // 8-step binary refinement for razor-sharp ridge silhouettes!
+        // 9-step binary refinement for silky razor-sharp anime ridge silhouettes
         float lo = tPrev;
         float hi = t;
-        for (int b = 0; b < 8; b++) {
+        for (int b = 0; b < 9; b++) {
           float mid = 0.5 * (lo + hi);
           vec3 pm = rayOrigin + rayDir * mid;
           if (pm.y <= evalField(pm.xz).r) {
@@ -377,40 +410,41 @@ export function bakeMountainPanoramaStrips(renderer, width = PANO_WIDTH, height 
         vec4 field = evalField(hitP.xz);
         vec3 n = calcFacetNormal(hitP.xz);
 
-        // Authentic Studio Ghibli multi-layered mountain palette (rich sunlit vs cool blue-green shadow folds!):
-        //   Near rolling green foothills -> Pastel mid-range ridges -> Crisp dark-slate & bright-snow alpine massif
-        vec3 nearGrassLit  = vec3(0.54, 0.79, 0.48);
-        vec3 nearGrassDark = vec3(0.24, 0.52, 0.42);
+        // Studio Ghibli multi-layered gouache mountain palettes (rich sunlit planes vs crisp cool shaded planes!):
+        vec3 nearGrassLit  = vec3(0.50, 0.77, 0.44);
+        vec3 nearGrassDark = vec3(0.22, 0.49, 0.39);
 
-        vec3 farHillLit    = vec3(0.58, 0.78, 0.64);
-        vec3 farHillDark   = vec3(0.32, 0.54, 0.58);
+        vec3 midRangeLit   = vec3(0.49, 0.70, 0.62);
+        vec3 midRangeDark  = vec3(0.25, 0.46, 0.56);
 
-        vec3 rockLit       = vec3(0.60, 0.66, 0.72);
-        vec3 rockDark      = vec3(0.26, 0.34, 0.46);
+        // Rich alpine rock contrast so sunlit snow & shadowed granite ribs read with sharp clarity!
+        vec3 rockLit       = vec3(0.54, 0.61, 0.70);
+        vec3 rockDark      = vec3(0.22, 0.32, 0.47);
 
         vec3 snowLit       = vec3(0.99, 0.99, 1.00);
-        vec3 snowDark      = vec3(0.52, 0.63, 0.78);
+        vec3 snowDark      = vec3(0.50, 0.63, 0.80);
 
-        float layerBlend = smoothstep(0.22, 0.62, field.a);
-        vec3 hillLit  = mix(nearGrassLit, farHillLit, layerBlend);
-        vec3 hillDark = mix(nearGrassDark, farHillDark, layerBlend);
+        float isMidOrFar = smoothstep(0.20, 0.48, field.a);
+        vec3 hillLit  = mix(nearGrassLit, midRangeLit, isMidOrFar);
+        vec3 hillDark = mix(nearGrassDark, midRangeDark, isMidOrFar);
 
-        float rockMask = smoothstep(0.26, 0.54, field.g + (1.0 - n.y) * 0.58);
-        float snowMask = smoothstep(0.40, 0.58, field.b + (n.y - 0.46) * 0.42);
+        float rockMask = smoothstep(0.24, 0.50, field.g + (1.0 - n.y) * 0.46 * isMidOrFar);
+        // Snow clings strongly to gentler sunlit shelves & ridges, revealing steep dark rock faces on vertical cliffs!
+        float snowMask = smoothstep(0.38, 0.56, field.b + (n.y - 0.50) * 0.42);
 
         vec3 litCol  = mix(hillLit, rockLit, rockMask);
         vec3 darkCol = mix(hillDark, rockDark, rockMask);
         litCol  = mix(litCol, snowLit, snowMask);
         darkCol = mix(darkCol, snowDark, snowMask);
 
-        // Clean atmospheric distance & layer depth encoded in Dark.A (also drives the cloud-collar layering!)
-        // Near green foothills: ~0.18..0.38 | Mid pastel range: ~0.42..0.58 | Distant snow massif: ~0.62..0.82
-        float distFog = smoothstep(0.28, 0.88, tHit);
-        float valleyMist = (1.0 - smoothstep(0.015, 0.11, hitP.y)) * 0.32;
-        float fogAmt = clamp(distFog * 0.74 + valleyMist * 0.24, 0.12, 0.86);
+        // Clean atmospheric distance & layer depth encoded cleanly into Dark.A
+        float distFog = smoothstep(0.26, 0.88, tHit);
+        float layerFog = mix(0.16, 0.72, field.a);
+        float valleyMist = (1.0 - smoothstep(0.015, 0.080, hitP.y)) * 0.14;
+        float fogAmt = clamp(mix(distFog, layerFog, 0.62) + valleyMist, 0.12, 0.82);
 
-        // Crisp directional ridge crest highlight weight baked into Light.A
-        float ridgeExp = clamp(0.24 + n.y * 0.48 + field.b * 0.22, 0.0, 1.0);
+        // Crisp sunlit ridge-crest exposure weight
+        float ridgeExp = clamp(0.20 + n.y * 0.46 + field.b * 0.24, 0.0, 1.0);
 
         outLit   = vec4(litCol, 1.0);
         outDark  = vec4(darkCol, fogAmt);

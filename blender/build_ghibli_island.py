@@ -605,11 +605,15 @@ def build_broadleaf_tree(name="SM_TreeBroadleaf", seed=7):
     return [trunk, core_obj, cards_obj]
 
 
-def build_pine_tree(name="SM_TreePine"):
-    """Conical Ghibli mountain pine with forced tier-center radial normals & grounded trunk origin."""
-    m_trunk = make_mat("MAT_TreeBark", "#5E432E", roughness=0.92)
-    m_pine = make_mat("MAT_PineGreen", "#2E6A4B", roughness=0.90, spec=0.03)
-    trunk = create_cone("trunk", 0.28, 0.16, 2.6, 7, (0, 0, 1.3), mat=m_trunk)
+def build_pine_tree(name="SM_TreePine", seed=19):
+    """Organic painterly Ghibli spruce/cypress with irregular scalloped bough clusters & radial leaf cards (NOT rigid cones!)."""
+    rng = random.Random(seed)
+    m_trunk = make_mat("MAT_TreeBark", "#5A4230", roughness=0.92)
+    m_core = make_mat(f"MAT_{name}_FoliageCore", "#2D614B", roughness=0.90, spec=0.03)
+    m_card = make_foliage_card_mat(f"MAT_{name}_FoliageLeafCard", "#3C7D58")
+
+    # Slender grounded tapered trunk extending deep into upper boughs
+    trunk = create_cone("trunk", 0.24, 0.08, 4.4, 8, (0, 0, 2.2), mat=m_trunk)
     trunk.name = name
     bpy.ops.object.select_all(action="DESELECT")
     trunk.select_set(True)
@@ -617,35 +621,123 @@ def build_pine_tree(name="SM_TreePine"):
     # CRITICAL: Apply location=True while selected so trunk.location is strictly (0, 0, 0)!
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
-    # Build 3 plump pine foliage whorls with forced radial outward normals from each whorl center
-    bm = bmesh.new()
-    norms = []
-    tiers = [
-        (0.0, 0.0, 2.75, 2.02, 0.48, 3.2),
-        (0.0, 0.0, 4.45, 1.56, 0.36, 2.75),
-        (0.0, 0.0, 6.05, 1.06, 0.08, 2.35),
+    # 1. Organic overlapping scalloped bough clusters tapering upward into a soft conifer spire
+    #    (named SM_TreePine_Canopy to preserve grounding verification contract!)
+    bm_core = bmesh.new()
+    core_norms = []
+    canopy_center = Vector((0.0, 0.0, 3.85))
+    bough_clusters = []
+
+    # 5 staggered tiers of radiating plump evergreen boughs (organic asymmetric rhythm!)
+    tier_specs = [
+        (2.15, 6, 1.05, 0.92, 0.62),
+        (3.25, 6, 0.88, 0.80, 0.62),
+        (4.30, 5, 0.68, 0.68, 0.66),
+        (5.28, 4, 0.46, 0.56, 0.72),
+        (6.15, 3, 0.24, 0.44, 0.82),
     ]
-    for cx, cy, cz, r1, r2, depth in tiers:
-        center = Vector((cx, cy, cz - depth * 0.28))
-        res = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=10, radius1=r1, radius2=r2, depth=depth)
+    for t_idx, (tz, count, ring_r, lobe_r, sz) in enumerate(tier_specs):
+        base_ang = t_idx * 0.72 + rng.uniform(-0.2, 0.2)
+        # Central inner core lobe per tier so no gaps ever show through the silhouette
+        bough_clusters.append((0.0, 0.0, tz + 0.12, lobe_r * 0.96, sz * 1.10))
+        for k in range(count):
+            ang = base_ang + (k / count) * math.tau + rng.uniform(-0.22, 0.22)
+            rr = ring_r * rng.uniform(0.84, 1.14)
+            bx = math.cos(ang) * rr
+            by = math.sin(ang) * rr
+            bz = tz + rng.uniform(-0.18, 0.16)
+            br = lobe_r * rng.uniform(0.82, 1.12)
+            bough_clusters.append((bx, by, bz, br, sz))
+    # Soft tapered top conifer finial crown
+    bough_clusters.append((0.0, 0.0, 6.88, 0.36, 1.38))
+
+    for cx, cy, cz, r, sz in bough_clusters:
+        c_vec = Vector((cx, cy, cz))
+        res = bmesh.ops.create_icosphere(bm_core, subdivisions=2, radius=r * 0.82)
         for v in res["verts"]:
-            v.co.z += cz
-            n = (v.co - center)
-            norms.append(n.normalized() if n.length > 1e-5 else Vector((0, 0, 1)))
+            v.co.x = cx + v.co.x
+            v.co.y = cy + v.co.y
+            v.co.z = cz + v.co.z * sz
+            n_cl = (v.co - c_vec)
+            n_cl = n_cl.normalized() if n_cl.length > 1e-5 else Vector((0, 0, 1))
+            n_ca = (v.co - canopy_center)
+            n_ca = n_ca.normalized() if n_ca.length > 1e-5 else Vector((0, 0, 1))
+            # Strong canopy-center blend makes the whole conifer read as ONE clean painterly 3-band volume!
+            forced = (n_cl * 0.56 + n_ca * 0.44).normalized()
+            core_norms.append(forced)
 
     canopy_mesh = bpy.data.meshes.new(f"{name}_CanopyMesh")
-    bm.to_mesh(canopy_mesh)
-    bm.free()
+    bm_core.to_mesh(canopy_mesh)
+    bm_core.free()
     canopy_mesh.polygons.foreach_set("use_smooth", [True] * len(canopy_mesh.polygons))
     canopy_mesh.update()
-    canopy_mesh.normals_split_custom_set_from_vertices([tuple(n) for n in norms])
+    canopy_mesh.normals_split_custom_set_from_vertices([tuple(n) for n in core_norms])
     canopy_mesh.update()
 
     canopy = bpy.data.objects.new(f"{name}_Canopy", canopy_mesh)
     bpy.context.scene.collection.objects.link(canopy)
-    canopy.data.materials.append(m_pine)
+    canopy.data.materials.append(m_core)
     canopy.parent = trunk
-    return [trunk, canopy]
+
+    # 2. Outer feathery painterly leaf cards hugging the scalloped bough tips (zero hard geometric edges!)
+    bm_cards = bmesh.new()
+    uv_layer = bm_cards.loops.layers.uv.new("UVMap")
+    card_norms = []
+    golden_angle = math.pi * (3.0 - math.sqrt(5.0))
+
+    for cx, cy, cz, r, sz in bough_clusters:
+        c_vec = Vector((cx, cy, cz))
+        cards_per_lobe = 6 if r > 0.5 else 4
+        for j in range(cards_per_lobe):
+            frac = (j + 0.5) / cards_per_lobe
+            y_u = 0.85 - frac * 1.35
+            rad_xy = math.sqrt(max(0.0, 1.0 - y_u * y_u))
+            theta = golden_angle * (j + 1) + rng.uniform(-0.35, 0.35)
+            dir_u = Vector((math.cos(theta) * rad_xy, math.sin(theta) * rad_xy, y_u)).normalized()
+
+            shell_r = r * rng.uniform(0.76, 0.96)
+            card_pos = Vector((cx + dir_u.x * shell_r, cy + dir_u.y * shell_r, cz + dir_u.z * shell_r * sz))
+            up_ref = Vector((0, 0, 1)) if abs(dir_u.z) < 0.92 else Vector((1, 0, 0))
+            tan_u = dir_u.cross(up_ref).normalized()
+            tan_v = dir_u.cross(tan_u).normalized()
+
+            roll = rng.uniform(0.0, math.tau)
+            cr, sr_ang = math.cos(roll), math.sin(roll)
+            ru = (tan_u * cr + tan_v * sr_ang + dir_u * rng.uniform(-0.28, 0.28)).normalized()
+            rv = (-tan_u * sr_ang + tan_v * cr + dir_u * rng.uniform(-0.28, 0.28)).normalized()
+
+            half_s = r * rng.uniform(0.46, 0.64)
+            corners = [
+                card_pos - ru * half_s - rv * half_s,
+                card_pos + ru * half_s - rv * half_s,
+                card_pos + ru * half_s + rv * half_s,
+                card_pos - ru * half_s + rv * half_s,
+            ]
+            verts = []
+            for p in corners:
+                verts.append(bm_cards.verts.new(p))
+                n_cl = (p - c_vec)
+                n_cl = n_cl.normalized() if n_cl.length > 1e-5 else dir_u
+                n_ca = (p - canopy_center)
+                n_ca = n_ca.normalized() if n_ca.length > 1e-5 else dir_u
+                card_norms.append((n_cl * 0.55 + n_ca * 0.45).normalized())
+            face = bm_cards.faces.new(verts)
+            for loop, uv_co in zip(face.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+                loop[uv_layer].uv = uv_co
+
+    cards_mesh = bpy.data.meshes.new(f"{name}_LeafCardsMesh")
+    bm_cards.to_mesh(cards_mesh)
+    bm_cards.free()
+    cards_mesh.polygons.foreach_set("use_smooth", [True] * len(cards_mesh.polygons))
+    cards_mesh.update()
+    cards_mesh.normals_split_custom_set_from_vertices([tuple(n) for n in card_norms])
+    cards_mesh.update()
+
+    cards_obj = bpy.data.objects.new(f"{name}_LeafCards", cards_mesh)
+    bpy.context.scene.collection.objects.link(cards_obj)
+    cards_obj.data.materials.append(m_card)
+    cards_obj.parent = trunk
+    return [trunk, canopy, cards_obj]
 
 
 def build_palm_tree(name="SM_TreePalm"):

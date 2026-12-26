@@ -177,13 +177,41 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     placeModel('bush.glb', bx, by, bs, rand() * Math.PI * 2);
   }
 
-  // Continuous dense dark-green conifer forest belt acting as the Studio Ghibli mid-far depth anchor!
-  for (let i = 0; i < 310; i++) {
-    const px = (rand() - 0.5) * 245;
-    const py = 44 + rand() * 24;
-    const ph = getTerrainHeight(px, -py);
-    if (ph > 6.5 && ph < 22.5) {
-      placeModel('tree_pine.glb', px, py, 0.85 + rand() * 0.50, rand() * Math.PI * 2);
+  // Airy, organically clustered spruce/pine groves framing the valley wings (NO dense picket-fence wall!)
+  // Leaves the central sunlit meadow sightline open toward the distant mountains & snow peak.
+  const pineGroves = [
+    // Western foothill groves (spacious organic clusters)
+    { cx: -78, cy: 52, rx: 18, ry: 9, count: 16 },
+    { cx: -46, cy: 54, rx: 14, ry: 8, count: 12 },
+    { cx: -26, cy: 57, rx: 8,  ry: 5, count: 5 },
+    // Eastern foothill groves (balanced asymmetrical counterpart)
+    { cx: 34,  cy: 55, rx: 10, ry: 6, count: 6 },
+    { cx: 60,  cy: 53, rx: 16, ry: 8, count: 14 },
+    { cx: 88,  cy: 50, rx: 16, ry: 9, count: 13 },
+    // Delicate small flank copses for layered foreground-to-midground depth
+    { cx: -64, cy: 36, rx: 8,  ry: 5, count: 4 },
+    { cx: 68,  cy: 34, rx: 8,  ry: 5, count: 4 }
+  ];
+  const placedPines = [];
+  for (const grove of pineGroves) {
+    let placed = 0;
+    for (let attempt = 0; attempt < grove.count * 5 && placed < grove.count; attempt++) {
+      // Polar Gaussian-ish scatter so groves are naturally denser at core and taper softly at edges
+      const ang = rand() * Math.PI * 2;
+      const rad = Math.sqrt(rand()) * (0.45 + rand() * 0.55);
+      const px = grove.cx + Math.cos(ang) * grove.rx * rad;
+      const py = grove.cy + Math.sin(ang) * grove.ry * rad;
+      const ph = getTerrainHeight(px, -py);
+      if (ph <= 6.8 || ph >= 22.0) continue;
+      // Enforce generous breathing room between trunks so pines never clump into a solid wall!
+      if (placedPines.some(([ox, oy]) => Math.hypot(px - ox, py - oy) < 4.4)) continue;
+      placedPines.push([px, py]);
+      const sc = 0.78 + rand() * 0.54;
+      const pine = placeModel('tree_pine.glb', px, py, sc, rand() * Math.PI * 2, 0.45);
+      // Subtle organic tilt so no two spruce spires look rigidly identical
+      pine.rotation.x = (rand() - 0.5) * 0.07;
+      pine.rotation.z = (rand() - 0.5) * 0.07;
+      placed++;
     }
   }
 

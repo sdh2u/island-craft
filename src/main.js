@@ -510,7 +510,9 @@ class GhibliIslandApp {
     this.lastTime = now;
     this.elapsed += dt;
 
-    this.skyDome.material.uniforms.uCloudYaw.value = Math.sin(this.elapsed * 0.012) * 0.028;
+    // Continuous calm left-to-right summer wind drift for the 4-band cumulonimbus sky & high cirrus (aligned!)
+    this.skyDome.material.uniforms.uTime.value = this.elapsed;
+    this.skyDome.material.uniforms.uCloudYaw.value = -this.elapsed * 0.0085;
 
     if (this.worldAssets) {
       this.worldAssets.oceanMat.uniforms.uTime.value = this.elapsed;

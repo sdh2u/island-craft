@@ -33,10 +33,10 @@ export const SKY_PRESETS = [
     ],
     // Real-time relighting tints for the pre-baked 360-deg mountain panorama strip (zero re-bake!)
     mtnSunTint: new THREE.Color(0xfff9ea),
-    mtnShadowTint: new THREE.Color(0x95b2d6),
+    mtnShadowTint: new THREE.Color(0x8faed4),
     mtnRimTint: new THREE.Color(0xfff6da),
     mtnFogColor: new THREE.Color(0xbce0ea),
-    mtnFogStrength: 0.50
+    mtnFogStrength: 0.40
   },
   {
     id: 'morning',
@@ -60,10 +60,10 @@ export const SKY_PRESETS = [
       new THREE.Color(0xfffef8)
     ],
     mtnSunTint: new THREE.Color(0xfff4d8),
-    mtnShadowTint: new THREE.Color(0x9fc0dc),
+    mtnShadowTint: new THREE.Color(0x99bcd8),
     mtnRimTint: new THREE.Color(0xfff6dc),
     mtnFogColor: new THREE.Color(0xd5eae6),
-    mtnFogStrength: 0.58
+    mtnFogStrength: 0.48
   },
   {
     id: 'sunset',
@@ -87,10 +87,10 @@ export const SKY_PRESETS = [
       new THREE.Color(0xffe7b8)
     ],
     mtnSunTint: new THREE.Color(0xffb878),
-    mtnShadowTint: new THREE.Color(0x7462a0),
+    mtnShadowTint: new THREE.Color(0x705e9c),
     mtnRimTint: new THREE.Color(0xffd28a),
     mtnFogColor: new THREE.Color(0xe6a886),
-    mtnFogStrength: 0.54
+    mtnFogStrength: 0.46
   }
 ];
 
@@ -249,6 +249,7 @@ export function createCubemapSkyDome(cloudCubeTex = null, skyPreset = SKY_PRESET
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
+      uTime: { value: 0.0 },
       uCloudCube: { value: cloudCubeTex },
       uHasCube: { value: cloudCubeTex ? 1.0 : 0.0 },
       uCloudYaw: { value: 0.0 },
@@ -282,6 +283,7 @@ export function createCubemapSkyDome(cloudCubeTex = null, skyPreset = SKY_PRESET
       }
     `,
     fragmentShader: `
+      uniform float uTime;
       uniform samplerCube uCloudCube;
       uniform float uHasCube;
       uniform float uCloudYaw;
@@ -314,6 +316,30 @@ export function createCubemapSkyDome(cloudCubeTex = null, skyPreset = SKY_PRESET
         return pow(max(c, vec3(0.0)), vec3(2.2));
       }
 
+      float skyHash21(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+
+      float skyNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(skyHash21(i), skyHash21(i + vec2(1.0, 0.0)), u.x),
+          mix(skyHash21(i + vec2(0.0, 1.0)), skyHash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      // Crisp thin elongated high-altitude anime cirrus streaks (clean wind-aligned wisps, NEVER huge blobs!)
+      float cirrusStreaks(vec2 p) {
+        float n1 = skyNoise(p * vec2(1.6, 5.2));
+        float n2 = skyNoise(p * vec2(3.4, 9.8) + vec2(4.1, -1.9));
+        return n1 * 0.65 + n2 * 0.35;
+      }
+
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y, 0.0, 1.0);
@@ -325,8 +351,22 @@ export function createCubemapSkyDome(cloudCubeTex = null, skyPreset = SKY_PRESET
         skyCol += uSunColor * pow(sunDot, 140.0) * 0.85;
         skyCol += uSunColor * pow(sunDot, 8.0) * 0.16;
 
-        // 2. Offline-baked 4-hard-band Cumulonimbus Cubemap behind the distant mountain range
         vec3 col = skyCol;
+
+        // 2a. Delicate thin high-altitude cirrus wisps drifting smoothly in the EXACT SAME left-to-right wind!
+        if (d.y > 0.22) {
+          float azSky = atan(d.x, -d.z);
+          // Drift left-to-right cleanly matching uCloudYaw = -uTime * 0.0085 (with 1.45x high-altitude parallax!)
+          vec2 cUv = vec2(azSky * 2.2 - uTime * 0.028, d.y * 5.8);
+          float cVal = cirrusStreaks(cUv);
+          float altFade = smoothstep(0.22, 0.34, d.y) * (1.0 - smoothstep(0.54, 0.76, d.y));
+          float streakMask = smoothstep(0.765, 0.790, cVal) * altFade;
+          if (streakMask > 0.001) {
+            col = mix(col, uBand3, streakMask * 0.55);
+          }
+        }
+
+        // 2b. Offline-baked 4-hard-band Cumulonimbus Cubemap drifting calmly left-to-right across the open sky!
         if (uHasCube > 0.5) {
           float c = cos(uCloudYaw);
           float s = sin(uCloudYaw);
@@ -342,8 +382,8 @@ export function createCubemapSkyDome(cloudCubeTex = null, skyPreset = SKY_PRESET
             cCol = mix(cCol, uBand3, step(0.92, luma));
 
             float horizonSoft = smoothstep(-0.02, 0.06, d.y);
-            cCol = mix(uHorizonColor, cCol, mix(0.55, 1.0, horizonSoft));
-            col = mix(skyCol, cCol, cloudAlpha);
+            cCol = mix(uHorizonColor, cCol, mix(0.62, 1.0, horizonSoft));
+            col = mix(col, cCol, cloudAlpha);
           }
         }
 
@@ -358,7 +398,7 @@ export function createCubemapSkyDome(cloudCubeTex = null, skyPreset = SKY_PRESET
             vec2 pUv = vec2(u, v);
 
             vec4 pLit   = texture2D(uPanoLit, pUv);
-            float mtnAlpha = smoothstep(0.25, 0.72, pLit.a);
+            float mtnAlpha = smoothstep(0.28, 0.72, pLit.a);
             if (mtnAlpha > 0.001) {
               vec4 pDark  = texture2D(uPanoDark, pUv);
               vec4 pLight = texture2D(uPanoLight, pUv);
@@ -371,29 +411,23 @@ export function createCubemapSkyDome(cloudCubeTex = null, skyPreset = SKY_PRESET
 
               // Live directional relighting against active uSunDir (Afternoon / Morning / Sunset!)
               float ndl = dot(mNorm, normalize(uSunDir));
-              float relit = ndl * 0.85 + (baseLit - 0.45) * 0.42;
+              float relit = ndl * 0.96 + (baseLit - 0.44) * 0.30;
 
-              // Crisp Studio Ghibli faceted mountain light/shadow planes (2 sharp steps + sunlit ridge rim)
-              float litBand = smoothstep(-0.02, 0.10, relit);
-              float rimBand = smoothstep(0.50, 0.64, relit);
+              // Crisp 3-plane Studio Ghibli faceted mountain shading (shadow / clean mid slope / sunlit ridge plane)
+              float midBand = smoothstep(-0.06, 0.01, relit);
+              float litBand = smoothstep(0.18, 0.26, relit);
+              float rimBand = smoothstep(0.56, 0.68, relit);
 
-              vec3 mtnCol = mix(darkCol, litCol, litBand);
-              mtnCol += uMtnRimTint * rimBand * 0.16;
+              vec3 midCol = mix(darkCol, litCol, 0.50);
+              vec3 mtnCol = mix(darkCol, midCol, midBand);
+              mtnCol = mix(mtnCol, litCol, litBand);
+              mtnCol += uMtnRimTint * rimBand * 0.14;
 
-              // Atmospheric distance & valley fog using the pre-baked fog channel + active mood fog color
-              float fogMix = clamp(fogAmt * uMtnFogStrength, 0.0, 0.72);
+              // Clean atmospheric perspective using pre-baked fog channel + gentle valley-trough mist behind foothills
+              // (ZERO artificial white cake-stripe slicing across the snow peak!)
+              float baseTroughMist = smoothstep(0.54, 0.64, fogAmt) * (1.0 - smoothstep(0.04, 0.125, elev)) * 0.42;
+              float fogMix = clamp(fogAmt * uMtnFogStrength + baseTroughMist, 0.0, 0.66);
               mtnCol = mix(mtnCol, uMtnFogColor, fogMix);
-
-              // Iconic Ghibli luminous horizontal cloud collar wrapping ONLY across the lower waist of the
-              // distant alpine massif (fogAmt > 0.54) — tucked cleanly BEHIND the nearer green mountain ridges!
-              float isFarMassif = smoothstep(0.50, 0.62, fogAmt);
-              float collarWave = sin(az * 7.0 + 0.8) * 0.012 + cos(az * 15.0 - 0.5) * 0.008 + sin(az * 27.0) * 0.005;
-              float collarTop = 0.168 + collarWave;
-              float collarBot = 0.072 + collarWave * 0.45;
-              float collarMask = isFarMassif * smoothstep(collarBot - 0.006, collarBot + 0.008, elev) * (1.0 - smoothstep(collarTop - 0.010, collarTop + 0.004, elev));
-              // Crisp 2-band sunlit white/cream cloud collar matching the 4-band cumulonimbus palette!
-              vec3 collarCol = mix(uBand2, uBand3, step(collarBot + 0.036, elev));
-              mtnCol = mix(mtnCol, collarCol, collarMask * 0.94);
 
               col = mix(col, mtnCol, mtnAlpha);
             }
