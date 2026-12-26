@@ -1,0 +1,16 @@
+{
+  "name": "island-craft",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "3D third-person voxel tropical island survival game built with offline Three.js and native ES modules.",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node tools/check.mjs",
+    "setup:vendor": "node tools/setup-vendor.mjs"
+  },
+  "devDependencies": {
+    "three": "^0.188.0"
+  }
+}
