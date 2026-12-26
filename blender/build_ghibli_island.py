@@ -342,7 +342,7 @@ def build_cottage(name, variant="a"):
 
     obj = join_objects(parts, name)
     bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     return obj
 
 
@@ -362,7 +362,7 @@ def build_bell_tower(name="SM_BellTower"):
     ]
     obj = join_objects(parts, name)
     bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     return obj
 
 
@@ -382,7 +382,8 @@ def build_windmill():
     ]
     tower = join_objects(tower_parts, "SM_Windmill")
     bpy.context.view_layer.objects.active = tower
-    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    # CRITICAL: Apply location=True so tower.location is (0, 0, 0) and WindmillBlades attach right onto the hub!
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
     # Build upright 4-blade rotor strictly around local origin (0, 0, 0) in the XZ plane!
     bm = bmesh.new()
@@ -571,25 +572,30 @@ def build_radial_foliage_layers(base_name, clusters, seed=7, card_density=20, co
 
 def build_broadleaf_tree(name="SM_TreeBroadleaf", seed=7):
     m_trunk = make_mat("MAT_TreeBark", "#6E4F37", roughness=0.92)
+    # Tapered trunk + 4 sturdy boughs extending deeply INTO the foliage clusters (never detached!)
     trunk_parts = [
-        create_cone("t0", 0.52, 0.30, 3.8, 8, (0, 0, 1.9), mat=m_trunk),
-        create_cone("b1", 0.25, 0.14, 2.2, 6, (0.52, 0.18, 3.65), rot=(0.24, 0.56, 0.1), mat=m_trunk),
-        create_cone("b2", 0.23, 0.13, 2.0, 6, (-0.50, -0.16, 3.55), rot=(-0.22, -0.52, 0.3), mat=m_trunk),
+        create_cone("t0", 0.56, 0.30, 4.1, 8, (0, 0, 2.05), mat=m_trunk),
+        create_cone("b1", 0.26, 0.13, 2.5, 6, (0.62, 0.22, 3.95), rot=(0.24, 0.58, 0.12), mat=m_trunk),
+        create_cone("b2", 0.25, 0.12, 2.4, 6, (-0.58, -0.18, 3.85), rot=(-0.22, -0.55, 0.28), mat=m_trunk),
+        create_cone("b3", 0.22, 0.11, 2.2, 6, (0.14, 0.58, 3.90), rot=(-0.54, 0.16, 0.0), mat=m_trunk),
+        create_cone("b4", 0.22, 0.11, 2.1, 6, (-0.12, -0.54, 3.80), rot=(0.52, -0.14, 0.0), mat=m_trunk),
     ]
     trunk = join_objects(trunk_parts, name)
     bpy.context.view_layer.objects.active = trunk
-    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    # CRITICAL: Apply location=True so trunk.location is strictly (0, 0, 0) before parenting foliage!
+    # Otherwise child canopy meshes inherit trunk.location.z (+2.05m) and float detached above the branches!
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
-    # 8 overlapping foliage cluster spheres (cx, cy, cz, radius, scale_z)
+    # 8 lush overlapping foliage cluster spheres cradling the upper trunk & bough tips (z = 3.2..7.5)
     clusters = [
-        (0.0, 0.0, 5.55, 2.20, 0.88),
-        (1.65, 0.38, 4.78, 1.72, 0.84),
-        (-1.62, -0.28, 4.72, 1.76, 0.84),
-        (0.28, 1.48, 4.88, 1.66, 0.82),
-        (-0.26, -1.42, 4.80, 1.62, 0.84),
-        (0.88, -0.82, 6.22, 1.42, 0.88),
-        (-0.88, 0.84, 6.18, 1.45, 0.86),
-        (0.05, 0.12, 6.90, 1.28, 0.86),
+        (0.0, 0.0, 4.95, 2.25, 0.88),
+        (1.55, 0.36, 4.35, 1.75, 0.85),
+        (-1.52, -0.28, 4.30, 1.78, 0.85),
+        (0.26, 1.42, 4.42, 1.68, 0.84),
+        (-0.24, -1.38, 4.36, 1.66, 0.85),
+        (0.85, -0.78, 5.75, 1.48, 0.88),
+        (-0.85, 0.80, 5.72, 1.50, 0.86),
+        (0.04, 0.10, 6.42, 1.32, 0.86),
     ]
     core_obj, cards_obj = build_radial_foliage_layers(
         name, clusters, seed=seed, card_density=20, core_hex="#428F44", card_hex="#59B04E"
@@ -600,19 +606,24 @@ def build_broadleaf_tree(name="SM_TreeBroadleaf", seed=7):
 
 
 def build_pine_tree(name="SM_TreePine"):
-    """Conical Ghibli mountain pine with forced tier-center radial normals for clean shadow bands."""
+    """Conical Ghibli mountain pine with forced tier-center radial normals & grounded trunk origin."""
     m_trunk = make_mat("MAT_TreeBark", "#5E432E", roughness=0.92)
     m_pine = make_mat("MAT_PineGreen", "#2E6A4B", roughness=0.90, spec=0.03)
-    trunk = create_cone("trunk", 0.28, 0.18, 2.2, 7, (0, 0, 1.1), mat=m_trunk)
+    trunk = create_cone("trunk", 0.28, 0.16, 2.6, 7, (0, 0, 1.3), mat=m_trunk)
     trunk.name = name
+    bpy.ops.object.select_all(action="DESELECT")
+    trunk.select_set(True)
+    bpy.context.view_layer.objects.active = trunk
+    # CRITICAL: Apply location=True while selected so trunk.location is strictly (0, 0, 0)!
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
     # Build 3 plump pine foliage whorls with forced radial outward normals from each whorl center
     bm = bmesh.new()
     norms = []
     tiers = [
-        (0.0, 0.0, 3.1, 1.95, 0.48, 3.1),
-        (0.0, 0.0, 4.8, 1.52, 0.36, 2.7),
-        (0.0, 0.0, 6.4, 1.05, 0.08, 2.3),
+        (0.0, 0.0, 2.75, 2.02, 0.48, 3.2),
+        (0.0, 0.0, 4.45, 1.56, 0.36, 2.75),
+        (0.0, 0.0, 6.05, 1.06, 0.08, 2.35),
     ]
     for cx, cy, cz, r1, r2, depth in tiers:
         center = Vector((cx, cy, cz - depth * 0.28))

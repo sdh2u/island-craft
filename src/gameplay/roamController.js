@@ -1,4 +1,4 @@
-import { getWalkableHeight, WORLD_HALF_SIZE } from '../world/terrainMath.js';
+import { getWalkableHeight, getWaterInfo, getCameraGroundHeight, WORLD_HALF_SIZE } from '../world/terrainMath.js';
 
 // Pure desktop third-person roaming controller (zero voxel/mining clutter).
 // Controls:
@@ -181,25 +181,38 @@ export class RoamController {
     this.isMoving = len > 0.01;
     this.isSprinting = this.isMoving && sprint && !stroll;
 
-    const targetSpeed = !this.isMoving ? 0 : (stroll ? 3.2 : (sprint ? 12.5 : 7.8));
+    const infoNow = getWaterInfo(this.x, this.z);
+    const wadeMul = infoNow.isWading ? 0.72 : 1.0;
+    const targetSpeed = !this.isMoving ? 0 : (stroll ? 3.2 : (sprint ? 12.5 : 7.8)) * wadeMul;
     this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 10);
+
+    const canStandAt = (tx, tz) => {
+      const w = getWaterInfo(tx, tz);
+      if (w.isDeepWater) return false;
+      for (const c of colliders) {
+        if (Math.hypot(tx - c.x, tz - c.z) < c.r + 0.55) {
+          return false;
+        }
+      }
+      return true;
+    };
 
     if (len > 0.01) {
       mx /= len;
       mz /= len;
-      const nx = Math.max(-(WORLD_HALF_SIZE - 18), Math.min(WORLD_HALF_SIZE - 18, this.x + mx * this.speed * dt));
-      const nz = Math.max(-(WORLD_HALF_SIZE - 18), Math.min(WORLD_HALF_SIZE - 18, this.z + mz * this.speed * dt));
+      const stepX = mx * this.speed * dt;
+      const stepZ = mz * this.speed * dt;
+      const clampCoord = (v) => Math.max(-(WORLD_HALF_SIZE - 18), Math.min(WORLD_HALF_SIZE - 18, v));
+      const nx = clampCoord(this.x + stepX);
+      const nz = clampCoord(this.z + stepZ);
 
-      // Gentle radial push-out around cottages, windmill, trees & rocks
-      let blocked = false;
-      for (const c of colliders) {
-        if (Math.hypot(nx - c.x, nz - c.z) < c.r + 0.55) {
-          blocked = true;
-          break;
-        }
-      }
-      if (!blocked) {
+      // Smooth shoreline & obstacle sliding: prevents walking onto deep pond/ocean water!
+      if (canStandAt(nx, nz)) {
         this.x = nx;
+        this.z = nz;
+      } else if (canStandAt(nx, this.z)) {
+        this.x = nx;
+      } else if (canStandAt(this.x, nz)) {
         this.z = nz;
       }
 
@@ -211,7 +224,7 @@ export class RoamController {
       this.facingYaw += diff * Math.min(1, dt * 10);
     }
 
-    // Terrain follow + crisp jumping
+    // Solid terrain / wooden pier deck follow + crisp jumping (boots step onto real bed, never floating on water!)
     const groundY = getWalkableHeight(this.x, this.z);
     if (this.onGround && jump) {
       this.vy = 9.2;
@@ -241,7 +254,7 @@ export class RoamController {
       const cosP = Math.cos(this.cameraPitch);
       const cx = this.x - (-Math.sin(this.cameraYaw) * cosP) * this.curDist + Math.cos(this.cameraYaw) * 0.45;
       const cz = this.z - (-Math.cos(this.cameraYaw) * cosP) * this.curDist - Math.sin(this.cameraYaw) * 0.45;
-      const camGroundY = getWalkableHeight(cx, cz);
+      const camGroundY = getCameraGroundHeight(cx, cz);
       const cy = Math.max(camGroundY + 1.5, this.y + 2.3 + Math.sin(this.cameraPitch) * this.curDist * -0.55);
       camera.position.set(cx, cy, cz);
 

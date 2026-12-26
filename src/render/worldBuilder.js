@@ -27,10 +27,6 @@ import {
 
 export const MODEL_FILES = [
   'hero_traveler.glb',
-  'windmill.glb',
-  'cottage_a.glb',
-  'cottage_b.glb',
-  'bell_tower.glb',
   'tree_broadleaf.glb',
   'tree_pine.glb',
   'tree_palm.glb',
@@ -152,24 +148,7 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     return obj;
   }
 
-  // Village Cluster (left midground, terracotta roofs & bell tower)
-  placeModel('cottage_a.glb', -22, 22, 1.0, 0.25, 3.6);
-  placeModel('cottage_b.glb', -30.5, 25.5, 1.05, -0.15, 4.2);
-  placeModel('cottage_a.glb', -39, 20.5, 0.92, 0.55, 3.6);
-  placeModel('cottage_a.glb', -14.5, 28, 0.95, -0.45, 3.6);
-  placeModel('cottage_b.glb', -46, 29, 0.9, 0.18, 4.2);
-  placeModel('bell_tower.glb', -25.5, 29.5, 1.0, 0.12, 2.4);
-  placeModel('cottage_a.glb', 18, 20, 1.0, -0.35, 3.6);
-  placeModel('cottage_b.glb', 25.5, 15, 0.78, 0.4, 4.0);
-
-  // Spinning White Windmill (right midground knoll)
-  const windmill = placeModel('windmill.glb', 36, 16, 1.0, 0.22, 3.4);
-  let windmillBlades = null;
-  windmill.traverse((child) => {
-    if (child.name === 'WindmillBlades') windmillBlades = child;
-  });
-
-  // Broadleaf painterly trees (solid core + outer leaf cards with cluster-center outward radial normals!)
+  // Pure untouched Studio Ghibli meadow groves & bushes framing the open valley (no houses or windmill)
   let seed = 2026;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -178,7 +157,9 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
   const broadSpots = [
     [-52, 8, 1.35], [-45, -2, 1.15], [-38, -12, 1.05], [-56, 26, 1.4],
     [-34, 10, 0.95], [-18, 4, 0.88], [-62, -14, 1.3], [-44, -28, 1.12],
+    [-30, 24, 1.25], [-42, 22, 1.12], [-20, 28, 1.08],
     [54, 4, 1.25], [48, -10, 1.15], [60, -18, 1.3], [36, -24, 1.0],
+    [38, 18, 1.22], [24, 22, 1.05],
     [68, 22, 1.35], [12, 34, 1.05], [-4, 38, 1.15]
   ];
   for (const [bx, by, bs] of broadSpots) {
@@ -189,7 +170,8 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
   const bushSpots = [
     [-16, -24, 1.3], [-11, -28, 1.0], [14, -26, 1.25], [26, -18, 1.15],
     [-24, -12, 1.2], [4, -12, 0.95], [-36, 16, 1.1], [46, 8, 1.2],
-    [32, 6, 1.0], [-20, 12, 1.05], [52, -24, 1.35], [-30, -34, 1.1]
+    [32, 6, 1.0], [-20, 12, 1.05], [52, -24, 1.35], [-30, -34, 1.1],
+    [-26, 22, 1.2], [33, 14, 1.15], [16, 20, 1.05]
   ];
   for (const [bx, by, bs] of bushSpots) {
     placeModel('bush.glb', bx, by, bs, rand() * Math.PI * 2);
@@ -244,7 +226,6 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     foliageMaterials,
     oceanMat,
     pondMat,
-    windmillBlades,
     sailboat,
     heroRoot,
     heroMixer,

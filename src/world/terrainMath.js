@@ -9,31 +9,23 @@
 export const WORLD_HALF_SIZE = 180;
 export const SEA_LEVEL = 0.0;
 export const POND_LEVEL = 7.2;
+export const POND_SURFACE_Y = POND_LEVEL - 0.58; // Exact rendered pond mesh height (6.62m)
+export const MAX_WADE_DEPTH = 0.46; // Ankle-deep shallow wading allowed; deeper pond/ocean water blocks walking!
 
 export const POND_CENTER = { x: 18.0, yB: -8.0, rx: 16.5, ry: 6.8 };
 
 export const LANDMARKS = {
   heroSpawn: { x: -1.2, yB: -49.5, name: '野花草海起点' },
-  village: { x: -28.0, yB: 24.0, name: '红顶海岛村落' },
-  windmill: { x: 36.0, yB: 16.0, name: '高地白风车' },
+  westGrove: { x: -32.0, yB: 22.0, name: '林间风谷草坡' },
+  eastHill: { x: 36.0, yB: 16.0, name: '向阳翠绿高地' },
   pond: { x: 18.0, yB: -8.0, name: '镜面淡水池' },
   cove: { x: 0.0, yB: -90.0, name: '金沙海湾' },
   pier: { x: 6.0, yB: -102.0, name: '海湾木栈道' },
   snowPeak: { x: 0.0, yB: 138.0, name: '云雾雪顶主峰' }
 };
 
-// Building footprints kept clean of tall grass blades (in Blender x, yB coordinates)
-export const CLEAR_PADS = [
-  { x: -22.0, yB: 22.0, r: 6.0 },
-  { x: -30.5, yB: 25.5, r: 6.8 },
-  { x: -39.0, yB: 20.5, r: 5.8 },
-  { x: -14.5, yB: 28.0, r: 5.8 },
-  { x: -46.0, yB: 29.0, r: 6.2 },
-  { x: -25.5, yB: 29.5, r: 4.5 },
-  { x: 18.0, yB: 20.0, r: 5.8 },
-  { x: 25.5, yB: 15.0, r: 5.5 },
-  { x: 36.0, yB: 16.0, r: 6.2 }
-];
+// No building pads — pure uninterrupted wildflower meadow across the entire valley
+export const CLEAR_PADS = [];
 
 export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -241,10 +233,67 @@ export function getTerrainHeight(x, zThree) {
   return sampleTerrainBlender(x, -zThree).height;
 }
 
-export function getWalkableHeight(x, zThree) {
+// Wooden pier deck walkable footprint (pier.glb placed at x=6.0, yB=-96.5 -> zThree=96.5..114.0, rotY=0.05)
+export function getPierDeckHeight(x, zThree) {
+  const dx = x - 6.0;
+  const dz = zThree - 96.5;
+  // Transform into pier local coordinates (rotY = 0.05)
+  const c = Math.cos(-0.05);
+  const s = Math.sin(-0.05);
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  if (Math.abs(lx) <= 1.85 && lz >= -0.4 && lz <= 17.4) {
+    return SEA_LEVEL + 1.28;
+  }
+  return null;
+}
+
+// Returns physical water & solid-floor state at (x, zThree):
+// - Never pretends water is a solid floor!
+// - Allows ankle-deep wading (depth <= MAX_WADE_DEPTH) on the true submerged bed,
+//   and flags deep pond/ocean water (depth > MAX_WADE_DEPTH) so the player smoothly slides along shorelines!
+export function getWaterInfo(x, zThree) {
+  const pierY = getPierDeckHeight(x, zThree);
   const s = sampleTerrain(x, zThree);
-  if (s.isPond && s.height < POND_LEVEL - 0.4) return POND_LEVEL - 0.35;
-  return Math.max(SEA_LEVEL - 0.2, s.height);
+  if (pierY !== null && pierY >= s.height) {
+    return {
+      floorY: pierY,
+      waterSurfaceY: SEA_LEVEL,
+      waterDepth: 0.0,
+      isWading: false,
+      isDeepWater: false,
+      onPier: true
+    };
+  }
+
+  let waterSurfaceY = -Infinity;
+  const pDist = Math.hypot((x - POND_CENTER.x) / (POND_CENTER.rx * 0.98), (-zThree - POND_CENTER.yB) / (POND_CENTER.ry * 0.96));
+  if (s.isPond || (pDist < 1.0 && s.height < POND_SURFACE_Y)) {
+    waterSurfaceY = POND_SURFACE_Y;
+  } else if (s.height < SEA_LEVEL) {
+    waterSurfaceY = SEA_LEVEL;
+  }
+
+  const waterDepth = waterSurfaceY > s.height ? (waterSurfaceY - s.height) : 0.0;
+  return {
+    floorY: s.height,
+    waterSurfaceY,
+    waterDepth,
+    isWading: waterDepth > 0.04 && waterDepth <= MAX_WADE_DEPTH,
+    isDeepWater: waterDepth > MAX_WADE_DEPTH,
+    onPier: false
+  };
+}
+
+// Physical solid ground height under the traveler's boots (real terrain bed or wooden pier deck; NEVER water top!)
+export function getWalkableHeight(x, zThree) {
+  return getWaterInfo(x, zThree).floorY;
+}
+
+// Surface clearance height for the chase camera (keeps camera cleanly above both terrain hills AND water surfaces)
+export function getCameraGroundHeight(x, zThree) {
+  const info = getWaterInfo(x, zThree);
+  return Math.max(info.floorY, Number.isFinite(info.waterSurfaceY) ? info.waterSurfaceY : -Infinity);
 }
 
 export function getTerrainNormal(x, zThree, eps = 0.8) {

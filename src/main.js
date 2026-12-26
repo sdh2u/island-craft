@@ -7,13 +7,12 @@ import { loadGhibliWorld } from './render/worldBuilder.js';
 import { RoamController, HERO_DEFAULT } from './gameplay/roamController.js';
 import { AmbientAudio } from './audio/ambientAudio.js';
 
-// Curated scenic viewpoint teleports (Three.js x, z = -yB, facingYaw)
-// Cove spot sits on open golden sand west of the pier facing SE toward pier, palms, sailboat & turquoise bay!
+// Curated scenic viewpoint teleports (all verified strictly on dry land / wooden pier!)
 const SCENIC_SPOTS = {
   heroSpawn: { x: HERO_DEFAULT.x, z: HERO_DEFAULT.z, yaw: HERO_DEFAULT.yaw, pitch: HERO_DEFAULT.camPitch, label: '野花草海起点' },
-  village: { x: -16.0, z: -12.0, yaw: 0.42, pitch: 0.05, label: '红顶海岛村落' },
-  windmill: { x: 26.5, z: -4.5, yaw: -0.45, pitch: 0.08, label: '高地白风车' },
-  pond: { x: 8.5, z: 16.5, yaw: -0.32, pitch: 0.05, label: '镜面淡水池' },
+  westGrove: { x: -24.0, z: -12.0, yaw: 0.42, pitch: 0.05, label: '林间风谷草坡' },
+  eastHill: { x: 26.5, z: -6.5, yaw: -0.45, pitch: 0.08, label: '向阳翠绿高地' },
+  pond: { x: 5.5, z: 16.5, yaw: -0.55, pitch: 0.06, label: '镜面淡水池' },
   cove: { x: -4.0, z: 92.0, yaw: Math.PI + 0.46, pitch: -0.04, label: '金沙海湾栈道' }
 };
 
@@ -61,7 +60,8 @@ class GhibliIslandApp {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.08;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -517,9 +517,6 @@ class GhibliIslandApp {
       this.worldAssets.pondMat.uniforms.uTime.value = this.elapsed;
       for (const fm of this.worldAssets.foliageMaterials) {
         fm.uniforms.uTime.value = this.elapsed;
-      }
-      if (this.worldAssets.windmillBlades) {
-        this.worldAssets.windmillBlades.rotation.z = this.elapsed * 0.65;
       }
       if (this.worldAssets.sailboat) {
         this.worldAssets.sailboat.position.y = -0.12 + Math.sin(this.elapsed * 1.4) * 0.14;

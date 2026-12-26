@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {
   sampleTerrainBlender,
   getTerrainHeight,
+  getWaterInfo,
+  getWalkableHeight,
   POND_CENTER,
+  POND_SURFACE_Y,
   LANDMARKS,
   SEA_LEVEL
 } from '../src/world/terrainMath.js';
@@ -37,4 +40,25 @@ test('southern sandy cove descends cleanly to ocean sea level and horizon islets
   assert.equal(deepOcean.isOcean, true);
   assert.ok(isle.height > 4.0);
   assert.equal(getTerrainHeight(0, 49.5), sampleTerrainBlender(0, -49.5).height);
+});
+
+test('water physics blocks walking on deep pond & ocean water while allowing wooden pier & dry shore', () => {
+  // Pond center is deep water — player must NOT stand on top of pond water!
+  const pondMid = getWaterInfo(POND_CENTER.x, -POND_CENTER.yB);
+  assert.equal(pondMid.isDeepWater, true, `pond center should be deep water, depth=${pondMid.waterDepth}`);
+  assert.ok(pondMid.floorY < POND_SURFACE_Y - 0.5, 'solid floor inside pond must be submerged bed, not water top');
+
+  // Deep ocean off the beach blocks walking
+  const ocean = getWaterInfo(0, 145);
+  assert.equal(ocean.isDeepWater, true);
+
+  // Wooden pier deck above turquoise ocean IS safely walkable
+  const pierDeck = getWaterInfo(6.0, 102.0);
+  assert.equal(pierDeck.onPier, true);
+  assert.equal(pierDeck.isDeepWater, false);
+  assert.ok(getWalkableHeight(6.0, 102.0) > SEA_LEVEL + 1.0);
+
+  // Pond overlook scenic spot sits on dry shoreline, NOT inside pond water
+  const pondShore = getWaterInfo(5.5, 16.5);
+  assert.equal(pondShore.isDeepWater, false);
 });
