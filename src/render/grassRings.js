@@ -1,74 +1,80 @@
 import * as THREE from 'three';
 import { WORLD_HALF_SIZE } from '../world/terrainMath.js';
 
-// Four-ring camera-following world-hashed instanced grass clipmap (Balanced 60 FPS, ~65k blades + Ring 0 wildflowers).
-// - Ring 0 (near, dense): 8-segment curved tapered grass blades + world-hashed wildflowers
-// - Ring 1 (mid-near):    4-segment curved tapered grass blades
-// - Ring 2 (mid-far):     2-segment crossed grass clumps
-// - Ring 3 (far, sparse): 1-segment wide painterly crossed grass clusters
-// Every blade's position, rotation, scale & lean is locked permanently to its integer world grid cell (ix, iz)
-// so walking away and returning always shows the exact same blade in the exact same place.
-// Grass color samples directly from the exact same multi-scale 512px ground brushstroke texture!
+// 02 / 06 · 4-Ring Camera-Following World-Hashed Instanced Grass Clipmap (~66k instances, 60 FPS):
+//   - Near (5cm):  8-segment fine curved tapered grass blades (0..16m)
+//   - Mid  (9cm):  4-segment mid-ground curved blades (13.5..34m)
+//   - Wide (20cm): 2-segment wide grass strips for smooth density transition (30..64m)
+//   - Far  (62cm): 1-segment 3-blade fan clusters (三叶簇) covering cleanly out to 120m!
+// Every blade's position, yaw, scale & lean is locked permanently to its integer world grid cell (ix, iz)
+// via hash24 so walking away and returning always yields the exact same blade in the exact same place.
+// Grass reads color directly from the 512px ground elliptical brushstroke texture, renders in linear RGB
+// for the final Painter's Tone Curve post-pass, and writes Alpha = 1.0 (>= 0.60) to activate mid-distance
+// Kuwahara gouache brushwork while preserving crisp depth-aware foreground occlusion over the hero's legs!
 
 export const GRASS_RING_SPECS = [
   {
-    id: 'ring0_near_8seg',
+    id: 'ring0_near_5cm_8seg',
+    label: 'Near (5cm)',
     rMin: 0.0,
-    rMax: 17.0,
+    rMax: 16.0,
     fadeInStart: 0.0,
     fadeInEnd: 0.0,
-    fadeOutStart: 14.5,
-    fadeOutEnd: 17.0,
-    cellSize: 0.28,
+    fadeOutStart: 13.5,
+    fadeOutEnd: 16.0,
+    cellSize: 0.24,
     segments: 8,
     kind: 'blade',
-    baseWidth: 0.082,
-    baseHeight: 0.68,
-    camber: 0.18
+    baseWidth: 0.055, // 5cm fine 8-seg grass blade
+    baseHeight: 0.66,
+    camber: 0.20
   },
   {
-    id: 'ring1_midnear_4seg',
-    rMin: 14.5,
-    rMax: 38.0,
-    fadeInStart: 14.5,
-    fadeInEnd: 17.2,
-    fadeOutStart: 33.5,
-    fadeOutEnd: 38.0,
-    cellSize: 0.50,
+    id: 'ring1_mid_9cm_4seg',
+    label: 'Mid (9cm)',
+    rMin: 13.5,
+    rMax: 34.0,
+    fadeInStart: 13.5,
+    fadeInEnd: 16.2,
+    fadeOutStart: 30.0,
+    fadeOutEnd: 34.0,
+    cellSize: 0.44,
     segments: 4,
     kind: 'blade',
-    baseWidth: 0.145,
-    baseHeight: 0.78,
+    baseWidth: 0.095, // 9cm mid 4-seg grass blade
+    baseHeight: 0.76,
     camber: 0.22
   },
   {
-    id: 'ring2_midfar_2seg_clump',
-    rMin: 33.5,
-    rMax: 76.0,
-    fadeInStart: 33.5,
-    fadeInEnd: 38.5,
-    fadeOutStart: 69.0,
-    fadeOutEnd: 76.0,
-    cellSize: 0.90,
+    id: 'ring2_wide_20cm_2seg',
+    label: 'Wide (20cm)',
+    rMin: 30.0,
+    rMax: 64.0,
+    fadeInStart: 30.0,
+    fadeInEnd: 34.5,
+    fadeOutStart: 58.0,
+    fadeOutEnd: 64.0,
+    cellSize: 0.78,
     segments: 2,
-    kind: 'clump',
-    baseWidth: 0.36,
-    baseHeight: 0.92,
+    kind: 'wide',
+    baseWidth: 0.20, // 20cm wide grass strip transition
+    baseHeight: 0.88,
     camber: 0.24
   },
   {
-    id: 'ring3_far_wide_clump',
-    rMin: 69.0,
-    rMax: 142.0,
-    fadeInStart: 69.0,
-    fadeInEnd: 76.5,
-    fadeOutStart: 122.0,
-    fadeOutEnd: 142.0,
-    cellSize: 1.55,
+    id: 'ring3_far_62cm_triclump',
+    label: 'Far (62cm)',
+    rMin: 58.0,
+    rMax: 124.0,
+    fadeInStart: 58.0,
+    fadeInEnd: 65.0,
+    fadeOutStart: 112.0,
+    fadeOutEnd: 124.0,
+    cellSize: 1.48,
     segments: 1,
-    kind: 'wide_clump',
-    baseWidth: 0.88,
-    baseHeight: 1.12,
+    kind: 'tri_clump', // 62cm 3-blade fan cluster (三叶簇) covering 120m!
+    baseWidth: 0.62,
+    baseHeight: 1.06,
     camber: 0.20
   }
 ];
@@ -129,10 +135,10 @@ export function buildRingCellOffsets(spec) {
   return new Float32Array(offsets);
 }
 
-// Builds curved tapered grass geometry:
-// - kind 'blade':      single gracefully curved tapered ribbon with `segments` vertical divisions (8-seg or 4-seg!)
-// - kind 'clump':      2 crossed curved ribbons (2-seg) for dense mid-valley coverage
-// - kind 'wide_clump': 2 wide crossed painterly cards (1-seg) merging cleanly into the distant brushstroke meadow
+// Builds curved tapered grass geometry per LOD ring:
+// - kind 'blade':     gracefully curved tapered ribbon (8-seg Near 5cm or 4-seg Mid 9cm)
+// - kind 'wide':      2-segment wide crossed grass blades (20cm Wide transition)
+// - kind 'tri_clump': true 3-blade fan tuft (三叶簇 at 0 / 60 / 120 deg, 62cm width covering 120m!)
 export function buildGrassGeometry(spec) {
   const positions = [];
   const uvs = [];
@@ -185,13 +191,14 @@ export function buildGrassGeometry(spec) {
 
   if (spec.kind === 'blade') {
     addRibbon(spec.segments, spec.baseWidth, spec.baseHeight, spec.camber, 0.0);
-  } else if (spec.kind === 'clump') {
-    addRibbon(spec.segments, spec.baseWidth, spec.baseHeight, spec.camber, 0.25, -0.05, 0.0);
-    addRibbon(spec.segments, spec.baseWidth * 0.92, spec.baseHeight * 0.90, spec.camber * 1.1, 1.82, 0.06, 0.04);
+  } else if (spec.kind === 'wide') {
+    addRibbon(spec.segments, spec.baseWidth, spec.baseHeight, spec.camber, 0.18, -0.04, 0.0);
+    addRibbon(spec.segments, spec.baseWidth * 0.90, spec.baseHeight * 0.92, spec.camber * 1.08, 1.75, 0.05, 0.03);
   } else {
-    // Wide painterly tuft for Ring 3
-    addRibbon(spec.segments, spec.baseWidth, spec.baseHeight, spec.camber, 0.15, 0.0, 0.0);
-    addRibbon(spec.segments, spec.baseWidth * 0.96, spec.baseHeight * 0.94, spec.camber, 1.72, 0.0, 0.0);
+    // True 3-blade fan cluster (三叶簇) at 0 / 60 / 120 deg covering up to 120m seamlessly!
+    addRibbon(spec.segments, spec.baseWidth, spec.baseHeight, spec.camber, 0.0, 0.0, 0.0);
+    addRibbon(spec.segments, spec.baseWidth * 0.94, spec.baseHeight * 0.94, spec.camber * 1.05, Math.PI / 3.0, 0.08, -0.04);
+    addRibbon(spec.segments, spec.baseWidth * 0.92, spec.baseHeight * 0.88, spec.camber * 1.08, (2.0 * Math.PI) / 3.0, -0.07, 0.06);
   }
 
   const geo = new THREE.InstancedBufferGeometry();
@@ -303,7 +310,7 @@ function createGrassRingMaterial(spec, brushTex, terrainDataObj, skyPreset) {
         // Deterministic blade orientation & proportions locked to worldCell
         float yaw = h.z * 6.2831853;
         float hScale = (0.74 + h.w * 0.58) * scaleMask;
-        float wScale = (0.84 + fract(h.z * 17.3) * 0.36) * step(0.03, scaleMask);
+        float wScale = (0.86 + fract(h.z * 17.3) * 0.34) * step(0.03, scaleMask);
 
         float tip = uv.y;
         float wave = computeWindWave(worldXZ, uTime);
@@ -382,9 +389,8 @@ function createGrassRingMaterial(spec, brushTex, terrainDataObj, skyPreset) {
         float fogF = 1.0 - exp(-pow(vFogDepth * uFogDensity, 2.0));
         col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
 
+        // Linear RGB output + Alpha = 1.0 (>= 0.60 -> activates mid-distance Kuwahara gouache brushwork!)
         gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
       }
     `
   });
@@ -395,7 +401,6 @@ function createHashedWildflowerRing(terrainDataObj, skyPreset) {
   const flowerSpec = { rMin: 0.0, rMax: 27.0, cellSize: 0.78 };
   const offsets = buildRingCellOffsets(flowerSpec);
 
-  // Build a delicate 5-petal blossom disc with radial UV so fragment shader paints crisp petals + golden pistil!
   const baseGeo = new THREE.PlaneGeometry(0.24, 0.24, 1, 1);
   baseGeo.rotateX(-Math.PI * 0.44);
   const geo = new THREE.InstancedBufferGeometry();
@@ -448,7 +453,6 @@ function createHashedWildflowerRing(terrainDataObj, skyPreset) {
         vec2 windDir = normalize(vec2(0.84, -0.54));
         float stalkH = (0.30 + h.w * 0.22) * step(0.02, sc);
 
-        // Rotate blossom around Y deterministically by locked world cell hash
         float yaw = fract(h.w * 13.7) * 6.2831853;
         float cy = cos(yaw);
         float sy = sin(yaw);
@@ -483,17 +487,16 @@ function createHashedWildflowerRing(terrainDataObj, skyPreset) {
         float petalEdge = 0.74 + 0.22 * cos(ang * 5.0);
         if (r > petalEdge) discard;
 
-        vec3 daisyPetal = vec3(0.99, 0.98, 0.94);
-        vec3 buttercupPetal = vec3(0.98, 0.87, 0.34);
-        vec3 centerCol = mix(vec3(0.96, 0.78, 0.20), vec3(0.88, 0.56, 0.14), vIsYellow);
+        vec3 daisyPetal = vec3(0.95, 0.94, 0.88);
+        vec3 buttercupPetal = vec3(0.96, 0.80, 0.16);
+        vec3 centerCol = mix(vec3(0.92, 0.64, 0.08), vec3(0.78, 0.38, 0.04), vIsYellow);
         vec3 petalCol = mix(daisyPetal, buttercupPetal, vIsYellow);
         vec3 col = mix(centerCol, petalCol, step(0.30, r)) * mix(vec3(1.0), uSunTint, 0.24);
 
         float fogF = 1.0 - exp(-pow(vFogDepth * uFogDensity, 2.0));
         col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
+        // Alpha = 0.56 (0.25..0.59) -> preserves crisp 5-petal silhouettes & skips Kuwahara blur!
+        gl_FragColor = vec4(col, 0.56);
       }
     `
   });

@@ -12,8 +12,34 @@ function parseGlbJson(buf) {
   return JSON.parse(buf.toString('utf8', 20, 20 + jsonLen));
 }
 
-test('all 8 active natural/coastal Blender GLB assets exist and have valid glTF binary headers', () => {
-  assert.equal(MODEL_FILES.length, 8);
+function getNodeWorldYBounds(json) {
+  const parentOf = new Map();
+  (json.nodes || []).forEach((n, idx) => {
+    for (const ch of n.children || []) parentOf.set(ch, idx);
+  });
+  function worldTy(idx) {
+    let y = 0;
+    let cur = idx;
+    while (cur !== undefined) {
+      const t = json.nodes[cur]?.translation;
+      if (t) y += t[1];
+      cur = parentOf.get(cur);
+    }
+    return y;
+  }
+  const res = {};
+  (json.nodes || []).forEach((n, idx) => {
+    if (n.mesh === undefined) return;
+    const prim = json.meshes[n.mesh].primitives[0];
+    const posAcc = json.accessors[prim.attributes.POSITION];
+    const ty = worldTy(idx);
+    res[n.name] = { minY: posAcc.min[1] + ty, maxY: posAcc.max[1] + ty, ty };
+  });
+  return res;
+}
+
+test('all 12 active Blender GLB assets exist and have valid glTF binary headers', () => {
+  assert.equal(MODEL_FILES.length, 12);
   for (const name of MODEL_FILES) {
     const fp = path.join(process.cwd(), 'assets', 'models', name);
     assert.ok(fs.existsSync(fp), `Missing GLB: ${name}`);
@@ -23,59 +49,38 @@ test('all 8 active natural/coastal Blender GLB assets exist and have valid glTF 
   }
 });
 
-test('broadleaf tree and pine tree GLBs have grounded origins with zero detached/floating canopies', () => {
-  // Helper: compute world Y [min, max] per node in a glTF tree
-  function getNodeWorldYBounds(json) {
-    const parentOf = new Map();
-    (json.nodes || []).forEach((n, idx) => {
-      for (const ch of n.children || []) parentOf.set(ch, idx);
-    });
-    function worldTy(idx) {
-      let y = 0;
-      let cur = idx;
-      while (cur !== undefined) {
-        const t = json.nodes[cur]?.translation;
-        if (t) y += t[1];
-        cur = parentOf.get(cur);
-      }
-      return y;
-    }
-    const res = {};
-    (json.nodes || []).forEach((n, idx) => {
-      if (n.mesh === undefined) return;
-      const prim = json.meshes[n.mesh].primitives[0];
-      const posAcc = json.accessors[prim.attributes.POSITION];
-      const ty = worldTy(idx);
-      res[n.name] = { minY: posAcc.min[1] + ty, maxY: posAcc.max[1] + ty, ty };
-    });
-    return res;
-  }
-
-  // Broadleaf tree: canopy core & leaf cards MUST overlap deeply with trunk branches (zero floating gap!)
+test('broadleaf tree, pine tree, and windmill GLBs have grounded origins with zero detached canopies or rotors', () => {
   const broadJson = parseGlbJson(fs.readFileSync(path.join(process.cwd(), 'assets', 'models', 'tree_broadleaf.glb')));
   const broadB = getNodeWorldYBounds(broadJson);
   assert.ok(Math.abs(broadB.SM_TreeBroadleaf.minY) < 0.05, `trunk base not grounded: ${broadB.SM_TreeBroadleaf.minY}`);
   assert.ok(
     broadB.SM_TreeBroadleaf_Core.minY < broadB.SM_TreeBroadleaf.maxY - 0.8,
-    `broadleaf canopy detached from trunk: coreMin=${broadB.SM_TreeBroadleaf_Core.minY}, trunkMax=${broadB.SM_TreeBroadleaf.maxY}`
+    `broadleaf canopy detached from trunk`
   );
   assert.ok(
     broadB.SM_TreeBroadleaf_LeafCards.minY < broadB.SM_TreeBroadleaf.maxY - 0.8,
     `broadleaf leaf cards detached from trunk`
   );
 
-  // Pine tree: canopy tiers MUST overlap cleanly with grounded trunk
   const pineJson = parseGlbJson(fs.readFileSync(path.join(process.cwd(), 'assets', 'models', 'tree_pine.glb')));
   const pineB = getNodeWorldYBounds(pineJson);
   assert.ok(Math.abs(pineB.SM_TreePine.minY) < 0.05, `pine trunk not grounded: ${pineB.SM_TreePine.minY}`);
   assert.ok(
     pineB.SM_TreePine_Canopy.minY < pineB.SM_TreePine.maxY - 0.6,
-    `pine canopy detached from trunk: canopyMin=${pineB.SM_TreePine_Canopy.minY}, trunkMax=${pineB.SM_TreePine.maxY}`
+    `pine canopy detached from trunk`
+  );
+
+  const wmJson = parseGlbJson(fs.readFileSync(path.join(process.cwd(), 'assets', 'models', 'windmill.glb')));
+  const wmB = getNodeWorldYBounds(wmJson);
+  assert.ok(Math.abs(wmB.SM_Windmill.minY) < 0.05, `windmill tower not grounded: ${wmB.SM_Windmill.minY}`);
+  assert.ok(
+    Math.abs(wmB.WindmillBlades.ty - 10.6) < 0.25,
+    `windmill blades hub detached from shaft top: ty=${wmB.WindmillBlades.ty}`
   );
 });
 
-test('broadleaf tree and bush GLBs contain solid core + outer leaf cards with exported custom normals', () => {
-  for (const name of ['tree_broadleaf.glb', 'bush.glb']) {
+test('broadleaf tree, pine tree, and bush GLBs contain solid core + outer leaf cards with exported custom normals', () => {
+  for (const name of ['tree_broadleaf.glb', 'tree_pine.glb', 'bush.glb']) {
     const buf = fs.readFileSync(path.join(process.cwd(), 'assets', 'models', name));
     const json = parseGlbJson(buf);
     const matNames = (json.materials || []).map((m) => m.name);
@@ -95,7 +100,6 @@ test('all 6 offline-baked 4-band cumulonimbus Cubemap PNGs exist and are 1024x10
     const fp = path.join(process.cwd(), 'assets', 'sky', face);
     assert.ok(fs.existsSync(fp), `Missing cubemap face: ${face}`);
     const buf = fs.readFileSync(fp);
-    // PNG magic signature + IHDR width/height/colorType (RGBA = 6)
     assert.equal(buf.toString('hex', 0, 8), '89504e470d0a1a0a', `Invalid PNG signature in ${face}`);
     const width = buf.readUInt32BE(16);
     const height = buf.readUInt32BE(20);

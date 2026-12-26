@@ -935,11 +935,8 @@ def build_hero_traveler(col):
     add_part(create_cone("shin_r", 0.065, 0.052, 0.40, 8, (0.11, 0, 0.26), mat=m_pants), "Shin_R")
     add_part(create_box("boot_r", (0.11, 0.22, 0.11), (0.11, 0.05, 0.055), mat=m_boots), "Shin_R")
 
-    # Slightly closer billowing seam + soften upper/lower overlap so cape flows as one continuous cloak
-    add_part(build_draped_cape_part("cape_upper", 1.38, 0.90, -0.06, -0.22, 0.56, 0.90, m_cape), "Cape_01")
-    add_part(create_uv_sphere("cape_crest", 0.075, (0.0, -0.34, 1.13), scale=(0.95, 0.28, 1.15), segs=10, rings=6, mat=m_crest), "Cape_01")
-    add_part(build_draped_cape_part("cape_lower", 0.96, 0.54, -0.20, -0.34, 0.87, 1.18, m_cape), "Cape_02")
-    add_part(build_draped_cape_part("cape_hem", 0.56, 0.49, -0.33, -0.36, 1.16, 1.22, m_trim), "Cape_02")
+    # Note: Royal-blue traveler cape is simulated in real time via Verlet cloth physics in Three.js
+    # (pinned directly to the Spine shoulder bone) with anti-flicker pen hatching & Alpha ID 0.03!
 
     mesh_objs = []
     for obj, bname in tagged_parts:
