@@ -51,8 +51,8 @@ export const POST_PROCESS_FRAGMENT_SHADER = `
     return mix(lo, hi, step(vec3(0.0031308), c));
   }
 
-  // 4-Quadrant Edge-Preserving Kuwahara Gouache Filter (strictly skips non-grass taps alpha < 0.60!)
-  vec3 applyGrassKuwahara(vec2 uv, vec3 centerCol) {
+  // 4-Quadrant Edge-Preserving Kuwahara Gouache Filter (strictly blends same surface-family taps!)
+  vec3 applyGrassKuwahara(vec2 uv, vec3 centerCol, float centerAlpha) {
     vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
     vec3 s0 = vec3(0.0), s1 = vec3(0.0), s2 = vec3(0.0), s3 = vec3(0.0);
 
@@ -60,7 +60,7 @@ export const POST_PROCESS_FRAGMENT_SHADER = `
     for (int y = -2; y <= 0; y++) {
       for (int x = -2; x <= 0; x++) {
         vec4 tap = texture2D(tColor, uv + vec2(float(x), float(y)) * uTexelSize);
-        vec3 c = (tap.a >= 0.60) ? tap.rgb : centerCol;
+        vec3 c = (abs(tap.a - centerAlpha) < 0.14) ? tap.rgb : centerCol;
         m0 += c;
         s0 += c * c;
       }
@@ -69,7 +69,7 @@ export const POST_PROCESS_FRAGMENT_SHADER = `
     for (int y = -2; y <= 0; y++) {
       for (int x = 0; x <= 2; x++) {
         vec4 tap = texture2D(tColor, uv + vec2(float(x), float(y)) * uTexelSize);
-        vec3 c = (tap.a >= 0.60) ? tap.rgb : centerCol;
+        vec3 c = (abs(tap.a - centerAlpha) < 0.14) ? tap.rgb : centerCol;
         m1 += c;
         s1 += c * c;
       }
@@ -78,7 +78,7 @@ export const POST_PROCESS_FRAGMENT_SHADER = `
     for (int y = 0; y <= 2; y++) {
       for (int x = -2; x <= 0; x++) {
         vec4 tap = texture2D(tColor, uv + vec2(float(x), float(y)) * uTexelSize);
-        vec3 c = (tap.a >= 0.60) ? tap.rgb : centerCol;
+        vec3 c = (abs(tap.a - centerAlpha) < 0.14) ? tap.rgb : centerCol;
         m2 += c;
         s2 += c * c;
       }
@@ -87,7 +87,7 @@ export const POST_PROCESS_FRAGMENT_SHADER = `
     for (int y = 0; y <= 2; y++) {
       for (int x = 0; x <= 2; x++) {
         vec4 tap = texture2D(tColor, uv + vec2(float(x), float(y)) * uTexelSize);
-        vec3 c = (tap.a >= 0.60) ? tap.rgb : centerCol;
+        vec3 c = (abs(tap.a - centerAlpha) < 0.14) ? tap.rgb : centerCol;
         m3 += c;
         s3 += c * c;
       }
@@ -141,14 +141,19 @@ export const POST_PROCESS_FRAGMENT_SHADER = `
     float linDepthC = linearizeDepth(rawDepthC);
 
     // =========================================================================
-    // STAGE 1 · 分距离 Kuwahara 水粉笔触 (STRICTLY Alpha >= 0.60: Grass & Terrain ONLY!)
-    //           Skips Hero (< 0.23) and Mountains / Village / Trees / Sky (0.25..0.59)!
+    // STAGE 1 · 分距离 Kuwahara 水粉笔触:
+    //   - alpha >= 0.85 (草地地形 1.00): 完整中景水粉笔触 (0.72 权重)
+    //   - 0.60 <= alpha < 0.85 (中景开阔海面 0.72): 轻微手绘海面笔触感 (0.34 权重)
+    //   - alpha < 0.60 (主角 <0.23, 远景灯塔 0.38, 远山 0.42, 岸边白沫/波光 0.45): 跳过模糊保锐利!
     // =========================================================================
     if (alphaC >= 0.60) {
-      float kDist = smoothstep(9.0, 22.0, linDepthC) * (1.0 - smoothstep(88.0, 128.0, linDepthC));
+      bool isGrass = alphaC >= 0.85;
+      float kDist = isGrass
+        ? (smoothstep(9.0, 22.0, linDepthC) * (1.0 - smoothstep(88.0, 128.0, linDepthC)))
+        : (smoothstep(18.0, 42.0, linDepthC) * (1.0 - smoothstep(115.0, 185.0, linDepthC)));
       if (kDist > 0.01) {
-        vec3 kCol = applyGrassKuwahara(vUv, col);
-        col = mix(col, kCol, kDist * 0.72);
+        vec3 kCol = applyGrassKuwahara(vUv, col, alphaC);
+        col = mix(col, kCol, kDist * (isGrass ? 0.72 : 0.34));
       }
     }
 

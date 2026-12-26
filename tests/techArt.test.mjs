@@ -19,7 +19,14 @@ import {
   sampleDistantMountainField,
   buildMountainHeightmapArray
 } from '../src/render/mountainPanorama.js';
-import { SKY_PRESETS, ALPHA_IDS, getHeroPartAlphaId, createAnimeWaterMaterial } from '../src/render/ghibliShaders.js';
+import {
+  SKY_PRESETS,
+  ALPHA_IDS,
+  getHeroPartAlphaId,
+  createAnimeWaterMaterial,
+  createCubemapSkyDome
+} from '../src/render/ghibliShaders.js';
+import { createCoastalLighthouse } from '../src/render/worldBuilder.js';
 import {
   WARM_INK_MULTIPLIER,
   HERO_ALPHA_THRESHOLD,
@@ -201,25 +208,39 @@ test('post-processing shader implements depth-aware warm ink (0.20, 0.14, 0.15),
   assert.ok(!POST_PROCESS_FRAGMENT_SHADER.includes('tonemapping_fragment'));
 });
 
-test('6-layer Ghibli cel water implements 3-band depth ramp, Simplex foam + surf ripples, elliptical glints, Voronoi caustics, Quantized Fresnel & Alpha 0.45', () => {
+test('summer ocean & backdrop implements Gerstner swells, 4-tier depth, whitecaps, cloud shadows, cloud golden rim, coastal lighthouse & mid-sea Kuwahara Alpha ID', () => {
   assert.equal(ALPHA_IDS.WATER, 0.45);
-  const oceanMat = createAnimeWaterMaterial(false, SKY_PRESETS[0], null, null, [{ x: 6, z: 100, r: 0.45 }]);
-  const pondMat = createAnimeWaterMaterial(true, SKY_PRESETS[2]);
+  assert.equal(ALPHA_IDS.SEA_KUWAHARA, 0.72);
+  assert.ok(ALPHA_IDS.SEA_KUWAHARA >= KUWAHARA_ALPHA_THRESHOLD && ALPHA_IDS.SEA_KUWAHARA < 0.85);
+
+  const oceanMat = createAnimeWaterMaterial(false, SKY_PRESETS[1], null, null, [{ x: 6, z: 100, r: 0.45 }]);
+  const pondMat = createAnimeWaterMaterial(true, SKY_PRESETS[3]);
   assert.equal(oceanMat.transparent, false);
   assert.equal(pondMat.transparent, false);
+  assert.ok(oceanMat.vertexShader.includes('addGerstnerWave'));
   assert.ok(oceanMat.fragmentShader.includes('snoise2D'));
   assert.ok(oceanMat.fragmentShader.includes('rippleLines'));
+  assert.ok(oceanMat.fragmentShader.includes('whitecap'));
+  assert.ok(oceanMat.fragmentShader.includes('cloudShadow'));
+  assert.ok(oceanMat.fragmentShader.includes('horizonMelt'));
   assert.ok(oceanMat.fragmentShader.includes('uObstacles'));
-  assert.ok(oceanMat.fragmentShader.includes('dualRippleHeight'));
   assert.ok(oceanMat.fragmentShader.includes('voronoiCausticsEdge'));
   assert.ok(oceanMat.fragmentShader.includes('quantFresnel'));
   assert.ok(oceanMat.fragmentShader.includes('fwidth(ellipCoord)'));
   assert.ok(oceanMat.fragmentShader.includes('sunRoad'));
-  assert.ok(oceanMat.fragmentShader.includes('steadyHorizonBand'));
-  assert.ok(oceanMat.uniforms.uShallowColor && oceanMat.uniforms.uMidColor && oceanMat.uniforms.uDeepColor);
-  assert.ok(oceanMat.uniforms.uFoamColor && oceanMat.uniforms.uGlintCore && oceanMat.uniforms.uGlintWarm && oceanMat.uniforms.uCloudCube);
+
+  const skyDome = createCubemapSkyDome(null, SKY_PRESETS[2]);
+  assert.ok(skyDome.material.fragmentShader.includes('uCloudRimColor'));
+  assert.ok(skyDome.material.fragmentShader.includes('seaVapor'));
+
+  const tracked = [];
+  const lighthouse = createCoastalLighthouse(SKY_PRESETS[1], tracked);
+  assert.ok(lighthouse.children.length >= 6);
+  assert.ok(tracked.length >= 4);
+
   for (const preset of SKY_PRESETS) {
     assert.ok(preset.waterShallow && preset.waterMid && preset.waterDeep && preset.waterFoamColor && preset.waterGlintCore && preset.waterGlintWarm);
+    assert.ok(preset.cloudRimColor);
   }
 });
 

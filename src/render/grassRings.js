@@ -555,16 +555,17 @@ export function createFourRingGrassSystem(brushTex, terrainDataObj, skyPreset) {
       );
     },
     applySkyPreset(p) {
+      const setColor = (target, v) => (v instanceof THREE.Color ? target.copy(v) : target.setHex(v));
       for (let i = 0; i < rings.length; i++) {
         const u = rings[i].mat.uniforms;
         u.uSunDir.value.copy(p.sunDir);
-        u.uSunTint.value.setHex(p.sunColor);
+        setColor(u.uSunTint.value, p.sunColor);
         u.uShadowTint.value.copy(p.shadowTint);
-        u.uFogColor.value.setHex(p.fogColor);
+        setColor(u.uFogColor.value, p.fogColor);
         u.uFogDensity.value = p.fogDensity;
       }
-      flowers.mat.uniforms.uSunTint.value.setHex(p.sunColor);
-      flowers.mat.uniforms.uFogColor.value.setHex(p.fogColor);
+      setColor(flowers.mat.uniforms.uSunTint.value, p.sunColor);
+      setColor(flowers.mat.uniforms.uFogColor.value, p.fogColor);
       flowers.mat.uniforms.uFogDensity.value = p.fogDensity;
     }
   };

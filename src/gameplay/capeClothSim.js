@@ -402,8 +402,10 @@ export class CapeClothSim {
   applySkyPreset(p) {
     const u = this.material.uniforms;
     u.uSunDir.value.copy(p.sunDir);
-    u.uSunTint.value.setHex(p.sunColor);
-    u.uFogColor.value.setHex(p.fogColor);
+    if (p.sunColor instanceof THREE.Color) u.uSunTint.value.copy(p.sunColor);
+    else u.uSunTint.value.setHex(p.sunColor);
+    if (p.fogColor instanceof THREE.Color) u.uFogColor.value.copy(p.fogColor);
+    else u.uFogColor.value.setHex(p.fogColor);
     u.uFogDensity.value = p.fogDensity;
   }
 }

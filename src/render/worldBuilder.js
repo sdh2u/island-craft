@@ -15,15 +15,18 @@ import {
 } from './brushTexture.js';
 import {
   SKY_PRESETS,
+  ALPHA_IDS,
   upgradeToGhibliToon,
+  createProceduralVillageMaterial,
+  createPropCelMaterial,
   createPainterlyTerrainMaterial,
   createAnimeWaterMaterial
 } from './ghibliShaders.js';
 
-// Loads all 12 Blender-authored GLBs (grounded hero, procedural-shader village & spinning windmill,
-// radial-normal broadleaf/pine/bush foliage, coastal palms/pier/sailboat/rocks),
-// loads the 6-face offline-baked 4-band cumulonimbus Cubemap, generates the 512px seamless
-// brushstroke texture + 512px terrain height/mask texture, and mounts the full Ghibli world!
+// Loads all 8 pure-nature/coastal Blender GLBs, generates procedural zero-photo textures,
+// builds the Gerstner summer ocean + inland mirror pond, adds the pure-code red-roofed coastal
+// lighthouse on the green sea islet (Alpha ID = 0.38 -> razor-sharp silhouette, skips Kuwahara!),
+// and mounts the sunlit valley groves & coastal cove landmarks.
 
 export const MODEL_FILES = [
   'hero_traveler.glb',
@@ -45,9 +48,7 @@ export const CUBEMAP_FACES = [
   'cubemap_nz.png'
 ];
 
-const VILLAGE_FILES = new Set(['cottage_a.glb', 'cottage_b.glb', 'bell_tower.glb', 'windmill.glb']);
-
-export function buildSmoothTerrainMesh(brushTex, terrainDataObj, skyPreset = SKY_PRESETS[0]) {
+export function buildSmoothTerrainMesh(brushTex, terrainDataObj, skyPreset = SKY_PRESETS[1]) {
   const segs = 220;
   const size = WORLD_HALF_SIZE * 2;
   const geo = new THREE.PlaneGeometry(size, size, segs, segs);
@@ -66,6 +67,68 @@ export function buildSmoothTerrainMesh(brushTex, terrainDataObj, skyPreset = SKY
   mesh.name = 'GhibliPainterlyTerrain';
   mesh.receiveShadow = true;
   return { mesh, mat };
+}
+
+// Pure-code procedural Studio Ghibli Red-Roof Coastal Lighthouse for the distant green sea islet!
+// Uses fwidth()-antialiased procedural stripe/windows & Alpha ID = 0.38 so its distant silhouette skips Kuwahara blur!
+export function createCoastalLighthouse(skyPreset, trackedMaterialsOut = null) {
+  const group = new THREE.Group();
+  group.name = 'GhibliCoastalLighthouse';
+
+  const matWall = createProceduralVillageMaterial(new THREE.Color(0xf7f4ec), 'lighthouse_wall', skyPreset);
+  const matRoof = createProceduralVillageMaterial(new THREE.Color(0xde4e38), 'roof', skyPreset);
+  const matLantern = createProceduralVillageMaterial(new THREE.Color(0xffe7a2), 'lantern', skyPreset);
+  const matTrim = createPropCelMaterial(new THREE.Color(0x4c4846), ALPHA_IDS.VILLAGE, skyPreset);
+
+  if (trackedMaterialsOut) {
+    trackedMaterialsOut.push(matWall, matRoof, matLantern, matTrim);
+  }
+
+  // Tapered white stucco lighthouse tower with procedural red maritime stripe (y = 0..8.6m)
+  const towerGeo = new THREE.CylinderGeometry(1.18, 1.82, 8.6, 16);
+  towerGeo.translate(0, 4.3, 0);
+  const tower = new THREE.Mesh(towerGeo, matWall);
+  group.add(tower);
+
+  // Gallery deck + dark iron railing ring
+  const galleryGeo = new THREE.CylinderGeometry(1.76, 1.54, 0.42, 16);
+  galleryGeo.translate(0, 8.78, 0);
+  group.add(new THREE.Mesh(galleryGeo, matTrim));
+
+  const railGeo = new THREE.CylinderGeometry(1.72, 1.72, 0.56, 16, 1, true);
+  railGeo.translate(0, 9.26, 0);
+  const matRail = createPropCelMaterial(new THREE.Color(0x3a3e46), ALPHA_IDS.VILLAGE, skyPreset, true);
+  if (trackedMaterialsOut) trackedMaterialsOut.push(matRail);
+  group.add(new THREE.Mesh(railGeo, matRail));
+
+  // Glowing warm beacon lantern room (automatically brightens at 19:00 Golden & 20:15 Sunset!)
+  const lanternGeo = new THREE.CylinderGeometry(1.06, 1.10, 1.85, 14);
+  lanternGeo.translate(0, 9.85, 0);
+  group.add(new THREE.Mesh(lanternGeo, matLantern));
+
+  // Iconic crimson-red Ghibli conical cap + brass finial
+  const roofGeo = new THREE.ConeGeometry(1.48, 2.35, 16);
+  roofGeo.translate(0, 11.90, 0);
+  group.add(new THREE.Mesh(roofGeo, matRoof));
+
+  const finialGeo = new THREE.SphereGeometry(0.24, 10, 8);
+  finialGeo.translate(0, 13.15, 0);
+  group.add(new THREE.Mesh(finialGeo, matTrim));
+
+  // Small attached red-roof keeper's shed hugging the base of the tower for storybook silhouette
+  const shedWallGeo = new THREE.BoxGeometry(3.4, 2.5, 2.8);
+  shedWallGeo.translate(2.35, 1.25, 0.2);
+  const matShedWall = createPropCelMaterial(new THREE.Color(0xf4efe2), ALPHA_IDS.VILLAGE, skyPreset);
+  if (trackedMaterialsOut) trackedMaterialsOut.push(matShedWall);
+  group.add(new THREE.Mesh(shedWallGeo, matShedWall));
+
+  const shedRoofGeo = new THREE.ConeGeometry(2.65, 1.55, 4);
+  shedRoofGeo.rotateY(Math.PI / 4);
+  shedRoofGeo.scale(1.12, 1.0, 0.92);
+  shedRoofGeo.translate(2.35, 3.22, 0.2);
+  group.add(new THREE.Mesh(shedRoofGeo, matRoof));
+
+  return group;
 }
 
 export function loadCloudCubemap() {
@@ -88,11 +151,10 @@ export function loadCloudCubemap() {
   });
 }
 
-export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
+export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[1]) {
   const gltfLoader = new GLTFLoader();
   const loaded = {};
 
-  // Generate procedural zero-photo textures on Canvas (512px seamless brush, 256px leaf cluster mask, 512px terrain data)
   const brushTex = createSeamlessBrushTexture(512);
   const leafCardTex = createPainterlyLeafCardTexture(256);
   const terrainDataObj = createTerrainDataTexture(512);
@@ -108,7 +170,6 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
           (gltf) => {
             upgradeToGhibliToon(gltf.scene, leafCardTex, foliageMaterials, skyPreset, {
               isHero: file === 'hero_traveler.glb',
-              isVillage: VILLAGE_FILES.has(file),
               trackedMaterialsOut: trackedMaterials
             });
             loaded[file] = gltf;
@@ -121,11 +182,10 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     )
   ]);
 
-  // Smooth Quintic FBM + Gaussian slope terrain with multi-scale 512px brushstroke shader
   const { mesh: terrainMesh, mat: terrainMat } = buildSmoothTerrainMesh(brushTex, terrainDataObj, skyPreset);
   scene.add(terrainMesh);
 
-  // Submerged cove obstacles (wooden pier pilings, sailboat hull & shoreline rocks) for stylized contact foam rings!
+  // Submerged cove obstacles (wooden pier pilings, sailboat hull & coastal boulders) for stylized contact foam!
   const pierC = Math.cos(0.05);
   const pierS = Math.sin(0.05);
   const oceanObstacles = [];
@@ -138,14 +198,13 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
       });
     }
   }
-  // Sailboat hull + coastal cove boulders
   oceanObstacles.push({ x: 18.0, z: 112.0, r: 2.35 });
   oceanObstacles.push({ x: -34.0, z: 84.0, r: 1.9 });
   oceanObstacles.push({ x: 32.0, z: 88.0, r: 2.1 });
 
-  // Opaque 6-Layer Studio Ghibli anime turquoise ocean & mirror freshwater pond (Alpha ID = 0.45!)
+  // High-resolution Gerstner-swell summer ocean mesh (160x160 grid for silky sweeping waves!)
   const oceanMat = createAnimeWaterMaterial(false, skyPreset, terrainDataObj, cloudCubeTex, oceanObstacles);
-  const oceanGeo = new THREE.PlaneGeometry(1400, 1400, 64, 64);
+  const oceanGeo = new THREE.PlaneGeometry(1400, 1400, 160, 160);
   oceanGeo.rotateX(-Math.PI / 2);
   const ocean = new THREE.Mesh(oceanGeo, oceanMat);
   ocean.position.y = SEA_LEVEL;
@@ -173,7 +232,7 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     return obj;
   }
 
-  // Pure untouched Studio Ghibli valley: radial-normal broadleaf groves & hedgerow bushes (no houses or windmill)
+  // Pure untouched Studio Ghibli inland valley: radial-normal broadleaf groves & hedgerow bushes (no valley houses or windmill!)
   let seed = 2026;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -191,7 +250,6 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     placeModel('tree_broadleaf.glb', bx, by, bs, rand() * Math.PI * 2, 0.75);
   }
 
-  // Lush roadside & meadow hedgerow bushes (radial-normal foliage clusters)
   const bushSpots = [
     [-16, -24, 1.3], [-11, -28, 1.0], [14, -26, 1.25], [26, -18, 1.15],
     [-24, -12, 1.2], [4, -12, 0.95], [-36, 16, 1.1], [46, 8, 1.2],
@@ -202,7 +260,7 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     placeModel('bush.glb', bx, by, bs, rand() * Math.PI * 2);
   }
 
-  // Airy, organically clustered spruce/pine groves framing the valley wings (NO dense picket-fence wall!)
+  // Airy, organically clustered spruce/pine groves framing the valley wings
   const pineGroves = [
     { cx: -78, cy: 52, rx: 18, ry: 9, count: 16 },
     { cx: -46, cy: 54, rx: 14, ry: 8, count: 12 },
@@ -233,7 +291,7 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     }
   }
 
-  // Coastal palms, wooden pier, sailboat & rocks along southern golden cove
+  // Coastal cove palms, wooden pier, moored sailboat, shoreline rocks & iconic sea-islet red-roof lighthouse!
   const palmSpots = [
     [-18, -82, 1.05], [-26, -86, 1.2], [16, -84, 1.1],
     [26, -80, 0.95], [58, -122, 0.95], [-68, -118, 1.0]
@@ -244,11 +302,25 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
   placeModel('pier.glb', 6.0, -96.5, 1.0, 0.05, 0, SEA_LEVEL + 0.15);
   const sailboat = placeModel('sailboat.glb', 18.0, -112.0, 1.0, 0.85, 0, SEA_LEVEL - 0.12);
 
-  for (const [rx, ry, rs] of [[-34, -84, 1.4], [32, -88, 1.6], [-12, -14, 0.75], [30, -15, 0.85]]) {
+  // Layer 4 · Iconic Ghibli red-roofed coastal lighthouse standing atop the western green ocean islet!
+  // Alpha ID = 0.38 ensures its distant silhouette skips Kuwahara blur and stays razor crisp!
+  const lighthouse = createCoastalLighthouse(skyPreset, trackedMaterials);
+  const lhX = -75.0;
+  const lhZ = 121.0; // Blender yB = -121.0
+  lighthouse.position.set(lhX, getTerrainHeight(lhX, lhZ) - 0.65, lhZ);
+  lighthouse.rotation.y = 0.55;
+  scene.add(lighthouse);
+
+  // Coastal cove & sea-islet reef boulders
+  const rockSpots = [
+    [-34, -84, 1.4], [32, -88, 1.6], [-12, -14, 0.75], [30, -15, 0.85],
+    [-58, -116, 2.2], [52, -124, 2.0], [74, -122, 2.4]
+  ];
+  for (const [rx, ry, rs] of rockSpots) {
     placeModel('rock.glb', rx, ry, rs, rand() * Math.PI * 2, 0.9);
   }
 
-  // Rigged Hero Straw-Hat Wanderer (faces -Z / North at rotation.y = 0; real-time Verlet cape attaches separately!)
+  // Rigged Hero Straw-Hat Wanderer (faces -Z / North at rotation.y = 0)
   const heroGltf = loaded['hero_traveler.glb'];
   const heroRoot = heroGltf.scene;
   scene.add(heroRoot);
@@ -273,6 +345,7 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     trackedMaterials,
     oceanMat,
     pondMat,
+    lighthouse,
     sailboat,
     heroRoot,
     heroMixer,

@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { LANDMARKS, getWalkableHeight } from './world/terrainMath.js';
-import { SKY_PRESETS, ALPHA_IDS, createCubemapSkyDome } from './render/ghibliShaders.js';
+import {
+  SKY_PRESETS,
+  ALPHA_IDS,
+  cloneSkyPresetState,
+  lerpSkyPresetState,
+  createCubemapSkyDome
+} from './render/ghibliShaders.js';
 import { createFourRingGrassSystem } from './render/grassRings.js';
 import { bakeMountainPanoramaStrips } from './render/mountainPanorama.js';
 import { createGhibliPostProcessor } from './render/postProcess.js';
@@ -18,12 +24,20 @@ const SCENIC_SPOTS = {
   cove: { x: -4.0, z: 92.0, yaw: Math.PI + 0.46, pitch: -0.04, label: '金沙海湾栈道' }
 };
 
+const DEFAULT_SKY_INDEX = 1; // 15:30 午后
+const SKY_TRANSITION_DURATION = 1.05; // Smooth cubic ease-in-out real-time palette transition (seconds)
+
 const MUTE_ICON_ON = `<svg viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M3.8 8.2h2.8l3.8-3.2v10l-3.8-3.2H3.8a1 1 0 01-1-1V9.2a1 1 0 011-1z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M13.3 7.3a3.8 3.8 0 010 5.4M15.4 5.3a6.6 6.6 0 010 9.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const MUTE_ICON_OFF = `<svg viewBox="0 0 20 20" width="16" height="16" fill="none"><path d="M3.8 8.2h2.8l3.8-3.2v10l-3.8-3.2H3.8a1 1 0 01-1-1V9.2a1 1 0 011-1z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M13.5 7.5l4 5M17.5 7.5l-4 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 
 const SKY_ICONS = [
-  `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`,
-  `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M4 16.5h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.2 16.5a4.8 4.8 0 019.6 0" fill="currentColor"/><path d="M12 5.2v2.4M6.4 8.2l1.6 1.6M17.6 8.2L16 9.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  // 12:30 正午 (radiant high noon sun)
+  `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><circle cx="12" cy="12" r="5" fill="currentColor"/><path d="M12 2v2.6M12 19.4V22M2 12h2.6M19.4 12H22M4.9 4.9l1.9 1.9M17.2 17.2l1.9 1.9M19.1 4.9l-1.9 1.9M6.8 17.2l-1.9 1.9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+  // 15:30 午后 (warm afternoon sun)
+  `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  // 19:00 黄金 (golden hour sun dipping toward sea horizon)
+  `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M3.5 16.5h17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M7 16.5a5 5 0 0110 0" fill="currentColor"/><path d="M12 5v2.4M6.2 8l1.7 1.7M17.8 8l-1.7 1.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  // 20:15 日落 (rose-violet twilight crescent)
   `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M18.6 14.4A6.8 6.8 0 019.6 5.4a7 7 0 109 9z" fill="currentColor"/></svg>`
 ];
 
@@ -33,31 +47,32 @@ class GhibliIslandApp {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    // 06 / 06 · Abandon industrial ACES! All scene shaders output linear RGB + Alpha ID;
-    // final postProcess.js runs Depth-Aware Warm Ink + Distance Kuwahara + Painter's Tone Curve + sRGB ONCE!
+    // Abandon industrial ACES! All scene shaders output linear RGB + Alpha ID;
+    // postProcess.js applies Depth-Aware Warm Ink + Distance Kuwahara + Painter's Tone Curve + sRGB ONCE!
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-    // Clear alpha to SKY ID (0.35), NEVER 0.0 (which would collide with hero < 0.23)!
     this.renderer.setClearColor(0x88c4e8, ALPHA_IDS.SKY);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.25, 1200);
 
-    // 06 / 06 · Offscreen Depth-Aware Ink + Distance Kuwahara + Painter's Tone-Curve Post-Processor
-    this.postProcessor = createGhibliPostProcessor(this.renderer, this.camera, SKY_PRESETS[0]);
+    // Smooth 4-time mood interpolation state (12:30 正午 / 15:30 午后 / 19:00 黄金 / 20:15 日落)
+    this.skyIndex = DEFAULT_SKY_INDEX;
+    this.currentSky = cloneSkyPresetState(SKY_PRESETS[DEFAULT_SKY_INDEX]);
+    this.skyFrom = cloneSkyPresetState(SKY_PRESETS[DEFAULT_SKY_INDEX]);
+    this.skyTo = SKY_PRESETS[DEFAULT_SKY_INDEX];
+    this.skyTransitionT = 1.0;
 
-    // 03 / 06 · 4-hard-band offline-baked cumulonimbus Cubemap + 4K 360-deg raymarched mountain panorama dome
-    this.skyDome = createCubemapSkyDome(null, SKY_PRESETS[0]);
+    this.postProcessor = createGhibliPostProcessor(this.renderer, this.camera, SKY_PRESETS[DEFAULT_SKY_INDEX]);
+    this.skyDome = createCubemapSkyDome(null, SKY_PRESETS[DEFAULT_SKY_INDEX]);
     this.scene.add(this.skyDome);
 
-    // 05 / 06 · Real-time Verlet Cloth Simulation for the Royal-Blue Cape (Alpha ID = 0.03 + anti-flicker hatching!)
-    this.capeSim = new CapeClothSim(SKY_PRESETS[0]);
+    this.capeSim = new CapeClothSim(SKY_PRESETS[DEFAULT_SKY_INDEX]);
     this.scene.add(this.capeSim.mesh);
 
     this.grassSystem = null;
     this.mountainPano = null;
     this.audio = new AmbientAudio();
-    this.skyIndex = 0;
     this.mode = 'title'; // 'title' | 'roam'
     this.photoMode = false;
     this.modalOpen = false;
@@ -114,6 +129,7 @@ class GhibliIslandApp {
       getState: () => ({
         mode: this.mode,
         sky: SKY_PRESETS[this.skyIndex].id,
+        skyLabel: SKY_PRESETS[this.skyIndex].label,
         photoMode: this.photoMode,
         modalOpen: this.modalOpen,
         cubemapLoaded: Boolean(this.worldAssets?.cloudCubeTex),
@@ -125,6 +141,7 @@ class GhibliIslandApp {
         postProcess: {
           depthAwareInk: true,
           distanceKuwahara: true,
+          midSeaKuwahara: true,
           painterToneCurve: true,
           halfFloatBuffer: this.postProcessor.supportsHalfFloat
         },
@@ -265,8 +282,7 @@ class GhibliIslandApp {
       btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-sky'));
         if (Number.isInteger(idx) && idx >= 0 && idx < SKY_PRESETS.length) {
-          this.skyIndex = idx;
-          this.applySkyPreset(SKY_PRESETS[this.skyIndex]);
+          this.selectSkyMood(idx);
         }
       });
     });
@@ -361,25 +377,54 @@ class GhibliIslandApp {
   }
 
   cycleSky() {
-    this.skyIndex = (this.skyIndex + 1) % SKY_PRESETS.length;
-    this.applySkyPreset(SKY_PRESETS[this.skyIndex]);
+    this.selectSkyMood((this.skyIndex + 1) % SKY_PRESETS.length);
   }
 
-  applySkyPreset(p) {
+  selectSkyMood(targetIdx, immediate = false) {
+    this.skyIndex = targetIdx;
+    const preset = SKY_PRESETS[targetIdx];
+    this.updateSkyUI(targetIdx);
+
+    if (immediate) {
+      this.currentSky = cloneSkyPresetState(preset);
+      this.skyFrom = cloneSkyPresetState(preset);
+      this.skyTo = preset;
+      this.skyTransitionT = 1.0;
+      this.applySkyState(this.currentSky);
+    } else {
+      this.skyFrom = cloneSkyPresetState(this.currentSky);
+      this.skyTo = preset;
+      this.skyTransitionT = 0.0;
+    }
+  }
+
+  updateSkyUI(idx) {
+    const p = SKY_PRESETS[idx];
+    this.ui.sky.textContent = p.label;
+    if (this.ui.skyIcon) {
+      this.ui.skyIcon.innerHTML = SKY_ICONS[idx] || SKY_ICONS[1];
+    }
+    document.querySelectorAll('[data-sky]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.getAttribute('data-sky')) === idx);
+    });
+  }
+
+  applySkyState(p) {
     this.renderer.setClearColor(p.fogColor, ALPHA_IDS.SKY);
     this.postProcessor.applySkyPreset(p);
     this.capeSim.applySkyPreset(p);
 
     const su = this.skyDome.material.uniforms;
-    su.uTopColor.value.setHex(p.skyTop);
-    su.uMidColor.value.setHex(p.skyMid);
-    su.uHorizonColor.value.setHex(p.skyHorizon);
+    su.uTopColor.value.copy(p.skyTop);
+    su.uMidColor.value.copy(p.skyMid);
+    su.uHorizonColor.value.copy(p.skyHorizon);
     su.uSunDir.value.copy(p.sunDir);
-    su.uSunColor.value.setHex(p.sunColor);
+    su.uSunColor.value.copy(p.sunColor);
     su.uBand0.value.copy(p.cloudBands[0]);
     su.uBand1.value.copy(p.cloudBands[1]);
     su.uBand2.value.copy(p.cloudBands[2]);
     su.uBand3.value.copy(p.cloudBands[3]);
+    su.uCloudRimColor.value.copy(p.cloudRimColor);
     su.uMtnSunTint.value.copy(p.mtnSunTint);
     su.uMtnShadowTint.value.copy(p.mtnShadowTint);
     su.uMtnRimTint.value.copy(p.mtnRimTint);
@@ -393,17 +438,17 @@ class GhibliIslandApp {
     if (this.worldAssets) {
       const tu = this.worldAssets.terrainMat.uniforms;
       tu.uSunDir.value.copy(p.sunDir);
-      tu.uSunTint.value.setHex(p.sunColor);
+      tu.uSunTint.value.copy(p.sunColor);
       tu.uShadowTint.value.copy(p.shadowTint);
-      tu.uFogColor.value.setHex(p.fogColor);
+      tu.uFogColor.value.copy(p.fogColor);
       tu.uFogDensity.value = p.fogDensity;
 
       for (const m of this.worldAssets.trackedMaterials) {
         if (!m?.uniforms) continue;
         if (m.uniforms.uSunDir) m.uniforms.uSunDir.value.copy(p.sunDir);
-        if (m.uniforms.uSunTint) m.uniforms.uSunTint.value.setHex(p.sunColor);
+        if (m.uniforms.uSunTint) m.uniforms.uSunTint.value.copy(p.sunColor);
         if (m.uniforms.uShadowTint) m.uniforms.uShadowTint.value.copy(p.shadowTint);
-        if (m.uniforms.uFogColor) m.uniforms.uFogColor.value.setHex(p.fogColor);
+        if (m.uniforms.uFogColor) m.uniforms.uFogColor.value.copy(p.fogColor);
         if (m.uniforms.uFogDensity) m.uniforms.uFogDensity.value = p.fogDensity;
       }
 
@@ -414,36 +459,27 @@ class GhibliIslandApp {
         wm.uniforms.uFoamColor.value.copy(p.waterFoamColor);
         wm.uniforms.uGlintCore.value.copy(p.waterGlintCore);
         wm.uniforms.uGlintWarm.value.copy(p.waterGlintWarm);
-        wm.uniforms.uSkyTop.value.setHex(p.skyTop);
-        wm.uniforms.uSkyMid.value.setHex(p.skyMid);
-        wm.uniforms.uSkyHorizon.value.setHex(p.skyHorizon);
+        wm.uniforms.uSkyTop.value.copy(p.skyTop);
+        wm.uniforms.uSkyMid.value.copy(p.skyMid);
+        wm.uniforms.uSkyHorizon.value.copy(p.skyHorizon);
         wm.uniforms.uCloudReflCol.value.copy(p.cloudBands[2]);
         wm.uniforms.uCloudReflHi.value.copy(p.cloudBands[3]);
-        wm.uniforms.uFogColor.value.setHex(p.fogColor);
+        wm.uniforms.uFogColor.value.copy(p.fogColor);
         wm.uniforms.uFogDensity.value = p.fogDensity;
         wm.uniforms.uSunDir.value.copy(p.sunDir);
-        wm.uniforms.uSunColor.value.setHex(p.sunColor);
+        wm.uniforms.uSunColor.value.copy(p.sunColor);
       }
     }
-
-    this.ui.sky.textContent = p.label;
-    if (this.ui.skyIcon) {
-      this.ui.skyIcon.innerHTML = SKY_ICONS[this.skyIndex] || SKY_ICONS[0];
-    }
-    document.querySelectorAll('[data-sky]').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.getAttribute('data-sky')) === this.skyIndex);
-    });
   }
 
   async init() {
     try {
-      this.worldAssets = await loadGhibliWorld(this.scene, SKY_PRESETS[0]);
+      this.worldAssets = await loadGhibliWorld(this.scene, SKY_PRESETS[DEFAULT_SKY_INDEX]);
 
-      // Attach offline-baked 4-hard-band cumulonimbus Cubemap to skybox
       this.skyDome.material.uniforms.uCloudCube.value = this.worldAssets.cloudCubeTex;
       this.skyDome.material.uniforms.uHasCube.value = 1.0;
 
-      // Pre-bake 4K 360-deg Ridged-Noise Raymarched Distant Mountain Panorama Strip ONCE on GPU
+      // Pre-bake 4K 360-deg Ridged-Noise Raymarched Distant Mountain & Coastal Headland Strip ONCE on GPU
       this.mountainPano = bakeMountainPanoramaStrips(this.renderer);
       const su = this.skyDome.material.uniforms;
       su.uPanoLit.value = this.mountainPano.litTex;
@@ -453,19 +489,17 @@ class GhibliIslandApp {
       su.uPanoElevMax.value = this.mountainPano.elevMax;
       su.uHasPano.value = 1.0;
 
-      // Mount 4-ring LOD grass system (Near 5cm / Mid 9cm / Wide 20cm / Far 62cm 3-blade tufts -> 120m!)
       this.grassSystem = createFourRingGrassSystem(
         this.worldAssets.brushTex,
         this.worldAssets.terrainDataObj,
-        SKY_PRESETS[0]
+        SKY_PRESETS[DEFAULT_SKY_INDEX]
       );
       this.scene.add(this.grassSystem.group);
 
-      // Initialize real-time cloth cape cleanly at hero spawn
       const hy0 = getWalkableHeight(HERO_DEFAULT.x, HERO_DEFAULT.z);
       this.capeSim.reset(HERO_DEFAULT.x, hy0, HERO_DEFAULT.z, HERO_DEFAULT.yaw, 0.11);
 
-      this.applySkyPreset(SKY_PRESETS[0]);
+      this.selectSkyMood(DEFAULT_SKY_INDEX, true);
       this.ui.loading.classList.add('hidden');
       this.ui.title.classList.remove('hidden');
       this.lastTime = performance.now();
@@ -509,6 +543,15 @@ class GhibliIslandApp {
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
     this.elapsed += dt;
+
+    // Smooth cubic ease-in-out 4-time mood transition (12:30 -> 15:30 -> 19:00 -> 20:15)
+    if (this.skyTransitionT < 1.0) {
+      this.skyTransitionT = Math.min(1.0, this.skyTransitionT + dt / SKY_TRANSITION_DURATION);
+      const t = this.skyTransitionT;
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      lerpSkyPresetState(this.currentSky, this.skyFrom, this.skyTo, eased);
+      this.applySkyState(this.currentSky);
+    }
 
     // Continuous calm left-to-right summer wind drift for the 4-band cumulonimbus sky & water reflections!
     const cloudYaw = -this.elapsed * 0.0085;
@@ -568,7 +611,6 @@ class GhibliIslandApp {
     }
 
     this.skyDome.position.copy(this.camera.position);
-    // Render through offscreen Depth-Aware Ink + Distance Kuwahara + Painter's Tone Curve Post-Processor!
     this.postProcessor.render(this.scene, this.camera);
   }
 }

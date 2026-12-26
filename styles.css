@@ -441,7 +441,7 @@ kbd {
 }
 
 .mood-btn {
-  padding: 0 10px;
+  padding: 0 8px;
   border: none;
   border-radius: 9px;
   background: transparent;
@@ -449,6 +449,7 @@ kbd {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.16s ease, color 0.16s ease;
 }
 
@@ -761,8 +762,8 @@ kbd {
 
 .sky-swatch-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
 }
 
 .sky-swatch {
@@ -801,16 +802,20 @@ kbd {
   box-shadow: 0 2px 8px rgba(24, 46, 58, 0.22);
 }
 
+.orb-noon {
+  background: linear-gradient(180deg, #2f7dd4 0%, #67bae8 54%, #e2f5fa 100%);
+}
+
 .orb-afternoon {
   background: linear-gradient(180deg, #438cd4 0%, #8ed0ef 55%, #fff5dc 100%);
 }
 
-.orb-morning {
-  background: linear-gradient(180deg, #5da4dc 0%, #aee0f0 55%, #f2f6eb 100%);
+.orb-golden {
+  background: linear-gradient(180deg, #4569ad 0%, #e09a72 52%, #ffd88a 100%);
 }
 
 .orb-sunset {
-  background: linear-gradient(180deg, #4f5d9d 0%, #cf827e 52%, #ffd292 100%);
+  background: linear-gradient(180deg, #3a4388 0%, #c27086 52%, #fab28a 100%);
 }
 
 .settings-list {

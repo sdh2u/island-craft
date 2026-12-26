@@ -148,10 +148,22 @@ export function sampleDistantMountainField(wx, wz) {
     clamp(midSweep, 0.52, 1.22) *
     (0.058 + ridgeBroad * 0.046 + gentleRoll * 0.012);
 
-  // Serene low distant southern archipelago horizon islands
-  const southArchH =
-    (gauss2(wx - 0.36, wz - 0.73, 0.20, 0.11) + gauss2(wx + 0.42, wz - 0.72, 0.22, 0.11)) *
-    (0.036 + ridgeBroad * 0.022);
+  // --- SOUTHERN OCEAN LAYERED HORIZON BACKDROP (Layer 4 · Mid-distance coastal headlands + Far pale-blue mountain silhouettes!) ---
+  // Mid-distance sweeping green-topped sea cliffs/headlands flanking SE & SW ocean vistas (r ~ 0.56..0.72)
+  const southHeadlandSE =
+    gauss2(wx - 0.34, wz - 0.58, 0.22, 0.10) * (0.044 + spurFolds * 0.032);
+  const southHeadlandSW =
+    gauss2(wx + 0.40, wz - 0.56, 0.24, 0.11) * (0.048 + spurFolds * 0.034);
+  const southCliffCapes = Math.max(southHeadlandSE, southHeadlandSW);
+
+  // Far-distance pale-blue misty archipelago mountain silhouettes behind the coastal headlands (r ~ 0.74..0.88)
+  const southFarPeakC =
+    sculptedAlpinePeak(wx, wz, 0.04, 0.80, 0.24, 0.14, 1.48) * (0.095 + ridgeBroad * 0.032);
+  const southFarPeakE =
+    gauss2(wx - 0.44, wz - 0.78, 0.24, 0.11) * (0.068 + ridgeBroad * 0.032);
+  const southFarPeakW =
+    gauss2(wx + 0.46, wz - 0.77, 0.24, 0.11) * (0.072 + ridgeBroad * 0.032);
+  const southArchH = Math.max(southCliffCapes, southFarPeakC, southFarPeakE, southFarPeakW);
 
   // --- RANGE 3 (Iconic Distant Alpine Massif, r ~ 0.77..0.85): Crisp, noble, sharp concave alpine pyramid! ---
   // Notice: sleek sharp Matterhorn/Ghibli silhouette (rx = 0.23, power = 1.62) tapering gracefully into connected shoulders!
@@ -198,8 +210,13 @@ export function sampleDistantMountainField(wx, wz) {
       )
     : 0.0;
 
-  // Depth layer (0 = near green foothills, 0.5 = mid misty range, 1.0 = distant alpine massif)
-  const layer = isNearGreen ? 0.08 : isMassif ? 0.95 : clamp(smoothstep(0.46, 0.72, r) * 0.65, 0.35, 0.65);
+  // Depth layer (0 = near green foothills, 0.5 = mid headlands/range, 0.95 = distant snow/sea-horizon mountains)
+  const isFarSouthMtn = !isNearGreen && !isMassif && Math.max(southFarPeakC, southFarPeakE, southFarPeakW) > southCliffCapes * 1.05 && wz > 0.45;
+  const layer = isNearGreen
+    ? 0.08
+    : (isMassif || isFarSouthMtn)
+      ? 0.94
+      : clamp(smoothstep(0.46, 0.72, r) * 0.65, 0.35, 0.65);
 
   return { height, rockiness, snow, layer };
 }
