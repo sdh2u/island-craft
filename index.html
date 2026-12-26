@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IslandCraft · 绿松石群岛</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="game-canvas"></canvas>
+    <div id="underwater-overlay" class="hidden"></div>
+    <div id="damage-flash" class="hidden"></div>
+    <div id="aim-vignette" class="hidden"></div>
+
+    <!-- Title / Save Manager Screen (sits over live rotating 3D archipelago!) -->
+    <section id="title-screen" class="overlay-screen">
+      <div class="title-card">
+        <div class="title-badge">3D 第三人称体素海岛生存</div>
+        <h1>IslandCraft</h1>
+        <p class="title-subtitle">绿松石群岛 · 探索 · 砍树建房 · 种植钓鱼 · 木筏航行</p>
+
+        <div class="title-actions">
+          <button id="btn-continue" class="btn btn-primary hidden">继续上次冒险</button>
+          <button id="btn-new-world" class="btn btn-accent">开启新海岛冒险</button>
+          <label class="btn btn-ghost file-btn">
+            导入存档备份
+            <input id="input-import-save" type="file" accept=".json,application/json" hidden />
+          </label>
+        </div>
+
+        <div id="save-list-wrap" class="save-list-wrap hidden">
+          <div class="section-label">本地存档槽（IndexedDB 自动保存）</div>
+          <div id="save-list" class="save-list"></div>
+        </div>
+
+        <div class="controls-preview">
+          <span><kbd>WASD</kbd> 移动/划筏</span>
+          <span><kbd>Shift</kbd> 疾跑</span>
+          <span><kbd>Ctrl</kbd>/<kbd>C</kbd> 潜行/潜水</span>
+          <span><kbd>Space</kbd> 跳跃/上浮</span>
+          <span><kbd>右键</kbd> 按住瞄准</span>
+          <span><kbd>左键</kbd> 采集/放置/互动/钓鱼/吃喝</span>
+          <span><kbd>F</kbd> 登/下木筏</span>
+          <span><kbd>E</kbd> 背包配方</span>
+          <span><kbd>M</kbd> 群岛地图</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Desktop In-Game HUD -->
+    <div id="hud" class="hidden">
+      <!-- Top Compass & Clock/Weather Bar -->
+      <div class="hud-top">
+        <div class="compass-pill" id="compass-bar">
+          <span class="compass-dir" id="compass-heading">N</span>
+          <span class="compass-info" id="compass-target">主岛中心</span>
+        </div>
+        <div class="status-pill" id="clock-weather">
+          <span id="hud-day">第 1 天</span>
+          <span class="sep">·</span>
+          <span id="hud-time">09:10</span>
+          <span class="sep">·</span>
+          <span id="hud-weather">晴朗</span>
+        </div>
+        <div class="hud-quick-btns">
+          <button id="btn-hud-inv" class="chip-btn" title="背包与配方 (E)">背包 <kbd>E</kbd></button>
+          <button id="btn-hud-map" class="chip-btn" title="群岛小地图 (M)">地图 <kbd>M</kbd></button>
+          <button id="btn-hud-pause" class="chip-btn" title="暂停与设置 (Esc)">设置 <kbd>Esc</kbd></button>
+        </div>
+      </div>
+
+      <!-- Left Compact Controls Reminder -->
+      <div class="hud-key-hint" id="hud-key-hint">
+        <div><kbd>左键</kbd> 采集/互动/放置/钓鱼</div>
+        <div><kbd>右键</kbd> 瞄准 · <kbd>Shift</kbd> 疾跑</div>
+        <div><kbd>Ctrl</kbd>/<kbd>C</kbd> 潜行/潜水 · <kbd>F</kbd> 登下木筏</div>
+        <div><kbd>[</kbd><kbd>]</kbd> 视距 · <kbd>E</kbd> 配方 · <kbd>M</kbd> 地图</div>
+      </div>
+
+      <!-- Center Crosshair + Live Context Action Prompt -->
+      <div id="crosshair">
+        <div class="ch-line ch-h"></div>
+        <div class="ch-line ch-v"></div>
+        <div class="ch-dot"></div>
+      </div>
+      <div id="context-prompt" class="hidden"></div>
+      <div id="raft-prompt" class="hidden"></div>
+
+      <!-- Toast Notifications -->
+      <div id="toast-area"></div>
+
+      <!-- Bottom Survival Bars & 9-Slot Hotbar -->
+      <div class="hud-bottom">
+        <div class="vitals-row">
+          <div class="vital-bar" data-kind="health" title="生命值">
+            <span class="v-label">❤ 生命</span>
+            <div class="v-track"><div class="v-fill" id="bar-health"></div></div>
+            <span class="v-num" id="num-health">100</span>
+          </div>
+          <div class="vital-bar" data-kind="hunger" title="饥饿度">
+            <span class="v-label">🍖 饥饿</span>
+            <div class="v-track"><div class="v-fill" id="bar-hunger"></div></div>
+            <span class="v-num" id="num-hunger">100</span>
+          </div>
+          <div class="vital-bar" data-kind="thirst" title="口渴值">
+            <span class="v-label">💧 口渴</span>
+            <div class="v-track"><div class="v-fill" id="bar-thirst"></div></div>
+            <span class="v-num" id="num-thirst">100</span>
+          </div>
+          <div class="vital-bar" data-kind="warmth" title="体温（靠近篝火/火把/屋内保暖）">
+            <span class="v-label">🔥 体温</span>
+            <div class="v-track"><div class="v-fill" id="bar-warmth"></div></div>
+            <span class="v-num" id="num-warmth">80</span>
+          </div>
+          <div class="vital-bar hidden" id="vital-oxygen" data-kind="oxygen" title="水下氧气">
+            <span class="v-label">🫧 氧气</span>
+            <div class="v-track"><div class="v-fill" id="bar-oxygen"></div></div>
+            <span class="v-num" id="num-oxygen">100</span>
+          </div>
+        </div>
+        <div id="held-name" class="held-name">空手</div>
+        <div id="hotbar" class="hotbar"></div>
+      </div>
+    </div>
+
+    <!-- Inventory & Categorized Recipe Book Modal (E) -->
+    <div id="modal-inventory" class="modal-backdrop hidden">
+      <div class="modal-panel wide-panel">
+        <div class="modal-header">
+          <h2>背包与配方书 <small id="station-status-badge"></small></h2>
+          <button class="btn-close" data-close="modal-inventory">✕</button>
+        </div>
+        <div class="inv-recipe-layout">
+          <div class="inv-col">
+            <div class="section-label">随身背包（点击两个格子互换 · 1-9 为快捷栏）</div>
+            <div id="bag-grid" class="slot-grid"></div>
+            <div class="section-label">快捷栏（1–9）</div>
+            <div id="inv-hotbar-grid" class="slot-grid hotbar-grid"></div>
+          </div>
+          <div class="recipe-col">
+            <div class="recipe-tabs" id="recipe-tabs"></div>
+            <div id="recipe-list" class="recipe-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Campfire / Furnace Timed Cooking Panel -->
+    <div id="modal-station" class="modal-backdrop hidden">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h2 id="station-modal-title">篝火烹饪</h2>
+          <button class="btn-close" data-close="modal-station">✕</button>
+        </div>
+        <div id="station-progress-box" class="station-progress-box hidden">
+          <div class="section-label" id="station-job-label">正在烹饪...</div>
+          <div class="v-track large"><div class="v-fill cooking" id="station-progress-fill"></div></div>
+        </div>
+        <div id="station-output-box" class="station-output-box hidden">
+          <div class="section-label">已完成产物（点击领取）</div>
+          <div id="station-outputs" class="station-outputs"></div>
+        </div>
+        <div class="section-label">选择配方投入烹饪 / 冶炼</div>
+        <div id="station-recipe-list" class="recipe-list"></div>
+      </div>
+    </div>
+
+    <!-- 18-Slot Chest Modal -->
+    <div id="modal-chest" class="modal-backdrop hidden">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h2 id="chest-modal-title">储物箱</h2>
+          <button class="btn-close" data-close="modal-chest">✕</button>
+        </div>
+        <div class="section-label">箱内物品（点击转移至背包）</div>
+        <div id="chest-grid" class="slot-grid chest-grid"></div>
+        <div class="section-label">你的背包（点击存入箱子）</div>
+        <div id="chest-player-grid" class="slot-grid"></div>
+      </div>
+    </div>
+
+    <!-- Archipelago Exploration Mini-Map Modal (M) -->
+    <div id="modal-map" class="modal-backdrop hidden">
+      <div class="modal-panel map-panel">
+        <div class="modal-header">
+          <h2>绿松石群岛航海图</h2>
+          <button class="btn-close" data-close="modal-map">✕</button>
+        </div>
+        <div class="map-wrap">
+          <canvas id="map-canvas" width="320" height="320"></canvas>
+          <div class="map-legend">
+            <div class="section-label">群岛地标</div>
+            <div id="map-landmarks"></div>
+            <div class="map-note">
+              <div><span class="dot dot-player"></span> 当前位置与朝向</div>
+              <div><span class="dot dot-bed"></span> 重生点 / 木床</div>
+              <div><span class="dot dot-raft"></span> 木筏位置</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause / Settings / Controls Guide Modal (Esc) -->
+    <div id="modal-pause" class="modal-backdrop hidden">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h2>暂停与设置</h2>
+          <button class="btn-close" data-close="modal-pause">✕</button>
+        </div>
+        <div class="settings-grid">
+          <label class="setting-row">
+            <span>视距（区块数：<strong id="val-render-dist">6</strong>）</span>
+            <input id="opt-render-dist" type="range" min="4" max="9" step="1" value="6" />
+          </label>
+          <label class="setting-row">
+            <span>鼠标灵敏度（<strong id="val-sens">1.0</strong>x）</span>
+            <input id="opt-sens" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+          </label>
+          <label class="setting-row">
+            <span>主音量（<strong id="val-vol">55</strong>%）</span>
+            <input id="opt-vol" type="range" min="0" max="100" step="5" value="55" />
+          </label>
+        </div>
+
+        <div class="pause-actions">
+          <button id="btn-resume" class="btn btn-primary">继续游玩</button>
+          <button id="btn-save-now" class="btn btn-accent">立即保存进度</button>
+          <button id="btn-export-save" class="btn btn-ghost">导出存档 (.json)</button>
+          <button id="btn-back-title" class="btn btn-ghost">返回主菜单</button>
+        </div>
+
+        <div class="controls-guide">
+          <div class="section-label">键鼠操作说明</div>
+          <div class="guide-cols">
+            <div><kbd>WASD</kbd> 相对镜头移动 / 划木筏</div>
+            <div><kbd>Shift</kbd> 疾跑（加速消耗体力）</div>
+            <div><kbd>Ctrl</kbd> / <kbd>C</kbd> 潜行防坠边 / 潜水</div>
+            <div><kbd>Space</kbd> 跳跃 / 水中上浮</div>
+            <div><kbd>右键按住</kbd> 第三人称越肩瞄准拉近</div>
+            <div><kbd>左键点按/长按</kbd> 砍树、挖矿、放置、互动、吃喝、抛收鱼竿</div>
+            <div><kbd>F</kbd> 登上 / 离开木筏</div>
+            <div><kbd>1–9</kbd> / <kbd>滚轮</kbd> 切换快捷栏</div>
+            <div><kbd>[</kbd> / <kbd>]</kbd> 调整第三人称视距</div>
+            <div><kbd>E</kbd> 背包与配方书 · <kbd>M</kbd> 群岛地图</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Respawn Overlay -->
+    <div id="modal-respawn" class="modal-backdrop hidden">
+      <div class="modal-panel small-panel">
+        <h2>体力耗尽晕倒了</h2>
+        <p id="respawn-reason">不用担心，背包与工具已全部保留。</p>
+        <button id="btn-respawn" class="btn btn-primary">在重生点醒来</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
