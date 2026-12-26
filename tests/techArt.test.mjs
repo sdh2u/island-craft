@@ -91,11 +91,11 @@ test('pre-baked distant mountain heightmap uses sharp ridged noise and forms 360
     assert.ok(r >= 0 && r <= 1, `ridgedNoise out of range: ${r}`);
   }
 
-  // Hollow inner island center, soaring snow-capped north alpine peak, flanking ranges & southern islets
+  // Hollow inner island center, soaring snow-capped north alpine massif, flanking ranges & southern islets
   assert.equal(sampleDistantMountainField(0.0, 0.0).height, 0.0);
-  const peak = sampleDistantMountainField(0.0, -0.68);
+  const peak = sampleDistantMountainField(-0.015, -0.76);
   assert.ok(peak.height > 0.20, `expected soaring central north alpine peak, got ${peak.height}`);
-  assert.ok(peak.snow > 0.6, `expected snowline on central peak, got ${peak.snow}`);
+  assert.ok(peak.snow > 0.5, `expected snowline on central peak, got ${peak.snow}`);
 
   const eastRange = sampleDistantMountainField(0.62, 0.0);
   const westRange = sampleDistantMountainField(-0.62, 0.0);

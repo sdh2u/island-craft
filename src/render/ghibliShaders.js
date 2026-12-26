@@ -374,21 +374,26 @@ export function createCubemapSkyDome(cloudCubeTex = null, skyPreset = SKY_PRESET
               float relit = ndl * 0.85 + (baseLit - 0.45) * 0.42;
 
               // Crisp Studio Ghibli faceted mountain light/shadow planes (2 sharp steps + sunlit ridge rim)
-              float litBand = smoothstep(0.02, 0.14, relit);
-              float rimBand = smoothstep(0.54, 0.68, relit);
+              float litBand = smoothstep(-0.02, 0.10, relit);
+              float rimBand = smoothstep(0.50, 0.64, relit);
 
               vec3 mtnCol = mix(darkCol, litCol, litBand);
-              mtnCol += uMtnRimTint * rimBand * 0.14;
+              mtnCol += uMtnRimTint * rimBand * 0.16;
 
               // Atmospheric distance & valley fog using the pre-baked fog channel + active mood fog color
-              float fogMix = clamp(fogAmt * uMtnFogStrength, 0.0, 0.88);
+              float fogMix = clamp(fogAmt * uMtnFogStrength, 0.0, 0.72);
               mtnCol = mix(mtnCol, uMtnFogColor, fogMix);
 
-              // Subtle luminous Ghibli mist ribbon hugging the lower waist of the distant alpine peak (between green hills & snow summit!)
-              float peakZone = smoothstep(0.45, 0.72, fogAmt) * smoothstep(0.04, 0.10, elev) * (1.0 - smoothstep(0.11, 0.16, elev));
-              float ribbonWisp = 0.5 + 0.5 * sin(az * 11.0 + sin(az * 5.0) * 1.4);
-              float cloudCollar = peakZone * smoothstep(0.32, 0.74, ribbonWisp) * 0.72;
-              mtnCol = mix(mtnCol, uBand2, cloudCollar);
+              // Iconic Ghibli luminous horizontal cloud collar wrapping ONLY across the lower waist of the
+              // distant alpine massif (fogAmt > 0.54) — tucked cleanly BEHIND the nearer green mountain ridges!
+              float isFarMassif = smoothstep(0.50, 0.62, fogAmt);
+              float collarWave = sin(az * 7.0 + 0.8) * 0.012 + cos(az * 15.0 - 0.5) * 0.008 + sin(az * 27.0) * 0.005;
+              float collarTop = 0.168 + collarWave;
+              float collarBot = 0.072 + collarWave * 0.45;
+              float collarMask = isFarMassif * smoothstep(collarBot - 0.006, collarBot + 0.008, elev) * (1.0 - smoothstep(collarTop - 0.010, collarTop + 0.004, elev));
+              // Crisp 2-band sunlit white/cream cloud collar matching the 4-band cumulonimbus palette!
+              vec3 collarCol = mix(uBand2, uBand3, step(collarBot + 0.036, elev));
+              mtnCol = mix(mtnCol, collarCol, collarMask * 0.94);
 
               col = mix(col, mtnCol, mtnAlpha);
             }

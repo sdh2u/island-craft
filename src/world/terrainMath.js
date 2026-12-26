@@ -141,12 +141,10 @@ export function sampleTerrainBlender(x, yB) {
   const wmPad = gauss2(x - 36.0, yB - 16.0, 15.0, 14.0);
   z = z * (1.0 - wmPad * 0.72) + 13.6 * (wmPad * 0.72);
 
-  // Gentle northern pine-treeline ridge skirting the playable valley edge
-  // (distant faceted alpine peaks & layered mountain ranges render via the 360-deg Raymarched Panorama Strip!)
+  // Keep northern playable meadow gently open right up to the pine treeline (no bulky green bumps blocking the 4K alpine vista!)
   const treelineBerms =
-    5.4 * gauss2(x + 68.0, yB - 76.0, 48.0, 22.0) +
-    5.0 * gauss2(x - 72.0, yB - 74.0, 50.0, 22.0) +
-    2.8 * gauss2(x, yB - 72.0, 58.0, 20.0);
+    1.8 * gauss2(x + 76.0, yB - 70.0, 52.0, 22.0) +
+    1.6 * gauss2(x - 78.0, yB - 70.0, 52.0, 22.0);
   z += treelineBerms * (0.88 + nMacro * 0.24) * smoothstep(0.12, 0.55, islandMask);
 
   // Golden sandy southern cove (smooth Gaussian carving down to calm turquoise sea)

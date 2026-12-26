@@ -114,9 +114,8 @@ def sample_terrain(x, y_b):
     z = z * (1.0 - wm_pad * 0.72) + 13.6 * (wm_pad * 0.72)
 
     treeline_berms = (
-        5.4 * gauss2(x + 68.0, y_b - 76.0, 48.0, 22.0)
-        + 5.0 * gauss2(x - 72.0, y_b - 74.0, 50.0, 22.0)
-        + 2.8 * gauss2(x, y_b - 72.0, 58.0, 20.0)
+        1.8 * gauss2(x + 76.0, y_b - 70.0, 52.0, 22.0)
+        + 1.6 * gauss2(x - 78.0, y_b - 70.0, 52.0, 22.0)
     )
     z += treeline_berms * (0.88 + n_macro * 0.24) * smoothstep(0.12, 0.55, island_mask)
 

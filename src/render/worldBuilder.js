@@ -177,13 +177,13 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
     placeModel('bush.glb', bx, by, bs, rand() * Math.PI * 2);
   }
 
-  // Dense alpine pine treeline belt skirting the base of the rolling green mountain foothills
-  for (let i = 0; i < 210; i++) {
-    const px = (rand() - 0.5) * 230;
-    const py = 43 + rand() * 22;
+  // Continuous dense dark-green conifer forest belt acting as the Studio Ghibli mid-far depth anchor!
+  for (let i = 0; i < 310; i++) {
+    const px = (rand() - 0.5) * 245;
+    const py = 44 + rand() * 24;
     const ph = getTerrainHeight(px, -py);
-    if (ph > 7.5 && ph < 22.5) {
-      placeModel('tree_pine.glb', px, py, 0.78 + rand() * 0.42, rand() * Math.PI * 2);
+    if (ph > 6.5 && ph < 22.5) {
+      placeModel('tree_pine.glb', px, py, 0.85 + rand() * 0.50, rand() * Math.PI * 2);
     }
   }
 

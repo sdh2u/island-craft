@@ -1,14 +1,12 @@
-"""Offline Blender 4.5 Cubemap Baker for 4-Hard-Band Studio Ghibli Cumulonimbus Clouds.
+"""Offline Blender 4.5 Cubemap Baker for Airy, Monumental 4-Hard-Band Studio Ghibli Cumulonimbus Clouds.
 
-Pipeline per cloud formation:
-  1. Stack overlapping spheres into towering cauliflower cumulonimbus silhouettes.
-  2. Fuse stacked spheres seamlessly with Voxel Remesh + Smooth (eliminating raw sphere intersections).
-  3. Displace vertices outward with 3D billow inflation noise (plump organic Ghibli lobes, zero high-freq grit).
-  4. Blend smoothed surface normals with radial cluster normals for ultra-clean cel shadow volumes.
-  5. Shade strictly into 4 hard cel-shaded tonal bands (ShaderNodeValToRGB CONSTANT) on transparent RGBA film.
-  6. Render 6 orthogonal 90-deg FOV cubemap faces (1024x1024) horizontally mirrored for WebGL CubeMap Table 8.19:
-       - assets/sky/cubemap_{px,nx,py,ny,pz,nz}.png
-       - blender/previews/cubemap_contact_sheet.png (unflipped human-readable preview over sky blue)
+Art-direction calibrated against the Studio Ghibli reference:
+  - Generous open cerulean sky breathing room (~40-45% clear sky above and around the snow peak).
+  - Strictly CONVEX outward 3D billow inflation + blended radial tower normals -> ZERO awkward grey
+    concave dimples/holes inside sunlit white cloud fronts!
+  - Balanced 4 hard cel bands (sunlit pure white & warm cream dominate lit crowns; crisp cool slate-blue
+    shadows stay cleanly anchored along cloud undersides and left-facing ledges).
+  - 6 orthogonal 90-deg FOV cubemap faces (1024x1024 RGBA) mirrored horizontally per WebGL CubeMap spec.
 """
 import math
 import os
@@ -73,17 +71,17 @@ def value_noise_3d(x, y, z):
     return y0 + (y1 - y0) * fz
 
 
-def billow_inflation_3d(p):
-    """Smooth multi-scale 3D billow inflation noise (rounded outward cauliflower puffs, zero gritty noise)."""
-    n1 = value_noise_3d(p.x * 0.030 + 1.3, p.y * 0.030 - 2.1, p.z * 0.030 + 0.7)
-    n2 = value_noise_3d(p.x * 0.068 - 4.2, p.y * 0.068 + 3.4, p.z * 0.068 - 1.9)
+def convex_billow_3d(p):
+    """Strictly convex outward 3D cumulus puff inflation (0..1) — NEVER carves concave dark dimples!"""
+    n1 = value_noise_3d(p.x * 0.024 + 1.3, p.y * 0.024 - 2.1, p.z * 0.024 + 0.7)
+    n2 = value_noise_3d(p.x * 0.052 - 3.7, p.y * 0.052 + 2.9, p.z * 0.052 - 1.4)
     b1 = 1.0 - abs(n1 * 2.0 - 1.0)
     b2 = 1.0 - abs(n2 * 2.0 - 1.0)
-    return b1 * 0.72 + b2 * 0.28
+    return max(0.0, b1 * 0.74 + b2 * 0.26)
 
 
 def make_4band_cloud_material():
-    """Strictly 4 hard cel-shaded tonal bands with zero noisy grain."""
+    """Strictly 4 hard cel-shaded tonal bands with bright airy sunlit crowns & clean cool bases."""
     mat = bpy.data.materials.new("MAT_Cumulonimbus_4Band")
     mat.use_nodes = True
     nt = mat.node_tree
@@ -94,11 +92,11 @@ def make_4band_cloud_material():
     emit.inputs["Strength"].default_value = 1.0
 
     geom = nt.nodes.new("ShaderNodeNewGeometry")
-    # Sun direction in Blender space matching Three.js sunDir (0.58, 0.62, 0.52) -> Blender (0.58, -0.52, 0.62)
+    # Upper-right sunlight in Blender coords matching Three.js sunDir (0.58, 0.62, 0.52) -> (0.58, -0.52, 0.62)
     sun_vec = nt.nodes.new("ShaderNodeCombineXYZ")
-    sun_vec.inputs["X"].default_value = 0.58
-    sun_vec.inputs["Y"].default_value = -0.52
-    sun_vec.inputs["Z"].default_value = 0.62
+    sun_vec.inputs["X"].default_value = 0.54
+    sun_vec.inputs["Y"].default_value = -0.48
+    sun_vec.inputs["Z"].default_value = 0.69
 
     dot = nt.nodes.new("ShaderNodeVectorMath")
     dot.operation = "DOT_PRODUCT"
@@ -106,8 +104,8 @@ def make_4band_cloud_material():
     nt.links.new(sun_vec.outputs["Vector"], dot.inputs[1])
 
     map_dot = nt.nodes.new("ShaderNodeMapRange")
-    map_dot.inputs["From Min"].default_value = -0.82
-    map_dot.inputs["From Max"].default_value = 0.82
+    map_dot.inputs["From Min"].default_value = -0.78
+    map_dot.inputs["From Max"].default_value = 0.72
     map_dot.inputs["To Min"].default_value = 0.0
     map_dot.inputs["To Max"].default_value = 1.0
     nt.links.new(dot.outputs["Value"], map_dot.inputs["Value"])
@@ -115,27 +113,28 @@ def make_4band_cloud_material():
     attr_h = nt.nodes.new("ShaderNodeAttribute")
     attr_h.attribute_name = "HeightFac"
 
+    # Strong vertical sunlight progression keeps cloud crowns luminous & bases cleanly grounded in cool shade
     mix_light = nt.nodes.new("ShaderNodeMix")
     mix_light.data_type = "FLOAT"
-    mix_light.inputs["Factor"].default_value = 0.48
+    mix_light.inputs["Factor"].default_value = 0.56
     nt.links.new(map_dot.outputs["Result"], mix_light.inputs["A"])
     nt.links.new(attr_h.outputs["Fac"], mix_light.inputs["B"])
 
     # Strict 4 hard cel bands via CONSTANT interpolation:
-    #   Band 0: cool violet-slate deep underside  (#7A93BA)
-    #   Band 1: clear lavender-blue cloud shadow  (#B2C6DF)
-    #   Band 2: warm cream sunlit puff body       (#F1EEE2)
-    #   Band 3: crisp luminous white cloud crown  (#FFFFFF)
+    #   Band 0 (0.00..0.24): deep cool periwinkle base shadow  (#7A93BA)
+    #   Band 1 (0.24..0.46): clear soft sky-blue cloud shade   (#B2C6DF)
+    #   Band 2 (0.46..0.68): warm cream sunlit cloud body      (#F1EEE2)
+    #   Band 3 (0.68..1.00): crisp luminous white cloud crown  (#FFFFFF)
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.interpolation = "CONSTANT"
     elems = ramp.color_ramp.elements
     elems[0].position = 0.0
     elems[0].color = hex_rgba("#7A93BA")
-    elems[1].position = 0.30
+    elems[1].position = 0.24
     elems[1].color = hex_rgba("#B2C6DF")
-    e2 = elems.new(0.54)
+    e2 = elems.new(0.46)
     e2.color = hex_rgba("#F1EEE2")
-    e3 = elems.new(0.76)
+    e3 = elems.new(0.68)
     e3.color = hex_rgba("#FFFFFF")
 
     nt.links.new(mix_light.outputs["Result"], ramp.inputs["Fac"])
@@ -144,40 +143,40 @@ def make_4band_cloud_material():
     return mat
 
 
-def create_fused_cumulonimbus(name, center, radius_x, radius_z, spheres_count, rng, mat, flat_bottom=True, bright_bias=0.0):
-    """Stack spheres -> Voxel Remesh fuse -> Smooth -> 3D billow inflation noise -> crisp HeightFac."""
+def create_sculpted_cumulonimbus(name, center, radius_x, radius_z, spheres_count, rng, mat, flat_bottom=True, bright_bias=0.0):
+    """Stack spheres -> Voxel Remesh fuse -> Heavy smooth -> Convex 3D billow inflation -> Radial-blended normals."""
     cx, cy, cz = center
     bm = bmesh.new()
 
     sphere_specs = []
-    # Broad flat-ish cloud base bank
+    # Broad crisp horizontal cloud shelf base
     base_n = max(6, spheres_count // 3)
     for i in range(base_n):
         t = (i / max(1, base_n - 1)) * 2.0 - 1.0
-        ox = t * radius_x * 0.82 + rng.uniform(-radius_x * 0.1, radius_x * 0.1)
-        oy = rng.uniform(-radius_x * 0.22, radius_x * 0.22)
-        oz = rng.uniform(-radius_z * 0.12, radius_z * 0.08)
-        sr = radius_x * rng.uniform(0.28, 0.40)
-        sphere_specs.append((ox, oy, oz, sr, (1.22, 1.0, 0.80)))
+        ox = t * radius_x * 0.86 + rng.uniform(-radius_x * 0.08, radius_x * 0.08)
+        oy = rng.uniform(-radius_x * 0.16, radius_x * 0.16)
+        oz = rng.uniform(-radius_z * 0.08, radius_z * 0.10)
+        sr = radius_x * rng.uniform(0.24, 0.34)
+        sphere_specs.append((ox, oy, oz, sr, (1.28, 0.92, 0.74)))
 
-    # Plump billowing central cauliflower mass
-    mid_n = max(8, spheres_count // 2)
+    # Sculptural billowing mid cumulus terraces
+    mid_n = max(7, spheres_count // 2)
     for i in range(mid_n):
-        t = rng.uniform(-0.72, 0.72)
+        t = rng.uniform(-0.66, 0.66)
         ox = t * radius_x
-        oy = rng.uniform(-radius_x * 0.20, radius_x * 0.20)
-        oz = rng.uniform(radius_z * 0.10, radius_z * 0.62)
-        sr = radius_x * rng.uniform(0.26, 0.42) * (1.0 - 0.18 * (oz / max(1.0, radius_z)))
-        sphere_specs.append((ox, oy, oz, sr, (1.08, 0.96, 1.08)))
+        oy = rng.uniform(-radius_x * 0.14, radius_x * 0.14)
+        oz = rng.uniform(radius_z * 0.14, radius_z * 0.62)
+        sr = radius_x * rng.uniform(0.24, 0.38) * (1.0 - 0.20 * (oz / max(1.0, radius_z)))
+        sphere_specs.append((ox, oy, oz, sr, (1.08, 0.90, 1.05)))
 
-    # Soaring anvil / cauliflower summit towers
+    # Soaring sunlit cumulus summit domes
     top_n = max(4, spheres_count - base_n - mid_n)
     for i in range(top_n):
-        ox = rng.uniform(-radius_x * 0.48, radius_x * 0.48)
-        oy = rng.uniform(-radius_x * 0.14, radius_x * 0.14)
-        oz = rng.uniform(radius_z * 0.56, radius_z * 1.05)
-        sr = radius_x * rng.uniform(0.22, 0.36)
-        sphere_specs.append((ox, oy, oz, sr, (1.02, 0.94, 1.15)))
+        ox = rng.uniform(-radius_x * 0.42, radius_x * 0.42)
+        oy = rng.uniform(-radius_x * 0.12, radius_x * 0.12)
+        oz = rng.uniform(radius_z * 0.56, radius_z * 1.04)
+        sr = radius_x * rng.uniform(0.20, 0.32)
+        sphere_specs.append((ox, oy, oz, sr, (1.02, 0.88, 1.14)))
 
     radial_xy = Vector((cx, cy, 0.0))
     yaw = 0.0 if radial_xy.length < 1e-4 else (math.atan2(cy, cx) - math.pi * 0.5)
@@ -199,104 +198,110 @@ def create_fused_cumulonimbus(name, center, radius_x, radius_z, spheres_count, r
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
 
-    # Fuse stacked spheres into ONE unified volumetric cloud surface via Voxel Remesh + Smooth!
+    # Fuse stacked spheres seamlessly into one monumental cloud volume
     rem = obj.modifiers.new("FuseCloud", "REMESH")
     rem.mode = "VOXEL"
-    rem.voxel_size = max(2.8, min(5.2, radius_x * 0.058))
+    rem.voxel_size = max(3.0, min(5.4, radius_x * 0.062))
     rem.use_smooth_shade = True
     bpy.ops.object.modifier_apply(modifier=rem.name)
 
     sm = obj.modifiers.new("SmoothCloud", "SMOOTH")
-    sm.factor = 0.65
-    sm.iterations = 6
+    sm.factor = 0.72
+    sm.iterations = 8
     bpy.ops.object.modifier_apply(modifier=sm.name)
     obj.select_set(False)
 
-    # Apply 3D billow inflation noise along fused smooth normals + compute clean HeightFac attribute!
     mesh = obj.data
     mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
     mesh.update()
 
-    z_min = cz - radius_z * 0.25
-    z_max = cz + radius_z * 1.15
-    inflate_amp = max(4.5, radius_x * 0.14)
-    flat_cut = cz - radius_z * 0.14
+    # Apply STRICTLY CONVEX 3D billow inflation (zero inward dents -> zero grey spots on sunlit fronts!)
+    z_min = cz - radius_z * 0.22
+    z_max = cz + radius_z * 1.12
+    inflate_amp = max(4.2, radius_x * 0.13)
+    flat_cut = cz - radius_z * 0.10
+    dome_center = Vector((cx, cy, cz + radius_z * 0.18))
 
     h_attr = mesh.attributes.new(name="HeightFac", type="FLOAT", domain="POINT")
     inflated_coords = []
     for idx, v in enumerate(mesh.vertices):
         wp = v.co.copy()
         nrm = v.normal.normalized() if v.normal.length > 1e-5 else Vector((0, 0, 1))
-        inflate = billow_inflation_3d(wp)
-        wp += nrm * (inflate_amp * (inflate - 0.35))
+        inflate = convex_billow_3d(wp)
+        # Push strictly outward (0..+inflate_amp) so lobes puff like cream without creating concave shadows!
+        wp += nrm * (inflate_amp * inflate)
         if flat_bottom and wp.z < flat_cut:
-            wp.z = flat_cut - (flat_cut - wp.z) * 0.22
+            wp.z = flat_cut - (flat_cut - wp.z) * 0.18
         inflated_coords.append(wp)
 
         hf = (wp.z - z_min) / max(1.0, (z_max - z_min))
-        hf = max(0.0, min(1.0, hf * 0.88 + (inflate - 0.45) * 0.28 + bright_bias))
+        hf = max(0.0, min(1.0, hf * 0.92 + inflate * 0.12 + bright_bias))
         h_attr.data[idx].value = hf
 
     for idx, wp in enumerate(inflated_coords):
         mesh.vertices[idx].co = wp
     mesh.update()
 
-    # Smooth normals once more for crisp anime cel bands
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     sm2 = obj.modifiers.new("PostInflateSmooth", "SMOOTH")
-    sm2.factor = 0.45
-    sm2.iterations = 3
+    sm2.factor = 0.55
+    sm2.iterations = 5
     bpy.ops.object.modifier_apply(modifier=sm2.name)
     obj.select_set(False)
 
-    obj.data.polygons.foreach_set("use_smooth", [True] * len(obj.data.polygons))
-    obj.data.update()
+    # Blend 55% smooth radial dome normal with 45% inflated surface normal -> eliminates ALL stray grey spots!
+    mesh = obj.data
+    mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+    mesh.update()
+    clean_normals = []
+    for v in mesh.vertices:
+        rad_n = (v.co - dome_center)
+        rad_n = rad_n.normalized() if rad_n.length > 1e-5 else Vector((0, 0, 1))
+        surf_n = v.normal.normalized() if v.normal.length > 1e-5 else rad_n
+        # Bias normal gently upward/sunward on front face so lit crowns read bold & clean
+        blended = (rad_n * 0.58 + surf_n * 0.42).normalized()
+        clean_normals.append(tuple(blended))
+    mesh.normals_split_custom_set_from_vertices(clean_normals)
+    mesh.update()
+
     obj.data.materials.append(mat)
     return obj
 
 
 def build_cumulonimbus_sky_ring(mat):
-    """Build iconic 360-degree Studio Ghibli cumulonimbus wall matching the reference composition."""
-    rng = random.Random(202605)
+    """Build airy, well-proportioned Studio Ghibli cumulus sky with generous open blue sky framing the snow peak."""
+    rng = random.Random(202607)
 
-    # Blender coords: North (+Y) = behind central snow peak in Three.js (-Z); East (+X) = Right; Up = +Z.
-    # Bases sit near z = +18..+30 (elevation 4..7 deg) so clouds rise seamlessly behind the green mountain ridges!
+    # Distance pushed out to r ~ 300-350 so clouds look monumental, high-altitude, and airy (NOT cramped in-your-face!).
+    # Large open cerulean sky notch spans x = -55..+65 directly around & above the central snow peak!
     formations = [
-        # --- ICONIC NORTH (+Y) CUMULONIMBUS CATHEDRALS framing the central snow peak ---
-        # Massive left-north billowing cumulonimbus cathedral (fills upper-left sky like reference!)
-        ("Cloud_NorthLeft_Main", (-118, 222, 34), 86, 118, 30, True, 0.02),
-        ("Cloud_NorthLeft_Far", (-186, 178, 26), 76, 92, 24, True, 0.0),
-        ("Cloud_NorthLeft_Shoulder", (-58, 246, 38), 54, 88, 22, True, 0.04),
-        # Massive right-north soaring cumulonimbus tower (fills upper-right sky like reference!)
-        ("Cloud_NorthRight_Tower", (78, 236, 42), 74, 134, 30, True, 0.06),
-        ("Cloud_NorthRight_Flank", (156, 206, 30), 82, 102, 26, True, 0.04),
-        ("Cloud_NorthRight_East", (212, 152, 24), 70, 74, 20, True, 0.02),
-        # Luminous low horizontal cloud collar hugging the snow peak base & right green ridge!
-        ("Cloud_PeakCollar_C", (0, 265, 22), 72, 28, 18, True, 0.14),
-        ("Cloud_PeakCollar_R", (102, 248, 20), 76, 26, 18, True, 0.14),
-        ("Cloud_PeakCollar_L", (-98, 248, 20), 68, 24, 16, True, 0.10),
+        # --- NORTH-WEST (left of snow peak): soaring sculpted Miyazaki cumulus cathedral with open blue sky above ---
+        ("Cloud_NW_Cathedral", (-175, 290, 56), 92, 108, 28, True, 0.04),
+        ("Cloud_NW_Flank", (-258, 224, 48), 76, 78, 22, True, 0.02),
+        ("Cloud_NW_LowStep", (-96, 326, 46), 54, 52, 18, True, 0.08),
 
-        # --- EAST (+X) & WEST (-X) horizon summer cumulus banks ---
-        ("Cloud_East_N", (246, 46, 24), 84, 72, 22, True, 0.04),
-        ("Cloud_East_S", (242, -68, 22), 76, 62, 20, True, 0.04),
-        ("Cloud_West_N", (-246, 54, 24), 84, 74, 22, True, 0.0),
-        ("Cloud_West_S", (-238, -62, 22), 76, 62, 20, True, 0.02),
+        # --- NORTH-EAST (right of snow peak): soaring sunlit cumulus plume + airy trail toward right horizon ---
+        ("Cloud_NE_Plume", (135, 305, 62), 78, 122, 28, True, 0.08),
+        ("Cloud_NE_Shoulder", (232, 245, 50), 82, 82, 22, True, 0.06),
+        ("Cloud_NE_LowRibbon", (298, 175, 42), 68, 48, 18, True, 0.10),
 
-        # --- SOUTH (-Y, over turquoise ocean horizon) serene cumulus horizon ---
-        ("Cloud_South_W", (-138, -216, 24), 82, 68, 22, True, 0.06),
-        ("Cloud_South_C", (-16, -240, 28), 88, 76, 24, True, 0.08),
-        ("Cloud_South_E", (118, -216, 26), 80, 66, 22, True, 0.08),
-        ("Cloud_South_SE", (192, -154, 22), 68, 54, 18, True, 0.05),
-        ("Cloud_South_SW", (-194, -150, 22), 68, 54, 18, True, 0.04),
+        # --- EAST (+X) & WEST (-X): graceful distant summer cumulus banks with generous open blue sky ---
+        ("Cloud_East_N", (332, 48, 44), 86, 62, 20, True, 0.06),
+        ("Cloud_East_S", (322, -88, 42), 76, 54, 18, True, 0.06),
+        ("Cloud_West_N", (-330, 58, 46), 86, 64, 20, True, 0.04),
+        ("Cloud_West_S", (-318, -82, 42), 74, 52, 18, True, 0.04),
 
-        # --- High sunlit drifting clouds near upper horizon (bright_bias lifts underside so never dark overhead!) ---
-        ("Cloud_High_NW", (-148, 148, 146), 44, 28, 14, False, 0.28),
-        ("Cloud_High_NE", (152, 152, 152), 46, 30, 14, False, 0.30),
+        # --- SOUTH (-Y, over turquoise ocean cove): serene airy maritime cumulus clouds ---
+        ("Cloud_South_W", (-185, -288, 44), 84, 62, 20, True, 0.08),
+        ("Cloud_South_C", (-10, -325, 48), 92, 70, 22, True, 0.10),
+        ("Cloud_South_E", (165, -290, 46), 82, 60, 20, True, 0.08),
+        ("Cloud_South_SE", (265, -212, 42), 68, 48, 18, True, 0.06),
+        ("Cloud_South_SW", (-265, -206, 42), 68, 48, 18, True, 0.06),
     ]
 
     for name, center, rx, rz, cnt, flat_b, b_bias in formations:
-        create_fused_cumulonimbus(name, center, rx, rz, cnt, rng, mat, flat_bottom=flat_b, bright_bias=b_bias)
+        create_sculpted_cumulonimbus(name, center, rx, rz, cnt, rng, mat, flat_bottom=flat_b, bright_bias=b_bias)
 
 
 def make_camera_matrix(right_b, up_b, look_b):
@@ -312,7 +317,6 @@ def make_camera_matrix(right_b, up_b, look_b):
 
 
 def flip_png_horizontal(src_path, dst_path):
-    """Horizontally mirror rendered PNG so standard WebGL textureCube(dir) stitches 100% seamlessly."""
     img = bpy.data.images.load(src_path, check_existing=False)
     w, h = img.size
     px = np.array(img.pixels[:], dtype=np.float32).reshape((h, w, 4))
@@ -333,7 +337,7 @@ def save_contact_sheet(unflipped_faces):
     thumb = 384
     sheet = np.zeros((thumb * 2, thumb * 3, 4), dtype=np.float32)
     order = ["nz", "px", "pz", "nx", "py", "ny"]
-    sky_bg = np.array([0.34, 0.62, 0.86, 1.0], dtype=np.float32)
+    sky_bg = np.array([0.30, 0.58, 0.85, 1.0], dtype=np.float32)
 
     for idx, key in enumerate(order):
         arr = unflipped_faces[key]
@@ -372,7 +376,7 @@ def main():
     cam_data.angle = math.pi * 0.5
     cam_data.sensor_fit = "HORIZONTAL"
     cam_data.clip_start = 1.0
-    cam_data.clip_end = 1000.0
+    cam_data.clip_end = 1500.0
     cam = bpy.data.objects.new("CubeCam", cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
