@@ -64,6 +64,17 @@ export class RoamController {
     this.curDist = HERO_DEFAULT.dist;
   }
 
+  teleportTo(x, zThree, yaw = 0.0, camPitch = 0.06) {
+    this.x = x;
+    this.z = zThree;
+    this.y = getWalkableHeight(this.x, this.z);
+    this.vy = 0;
+    this.onGround = true;
+    this.facingYaw = yaw;
+    this.cameraYaw = yaw;
+    this.cameraPitch = camPitch;
+  }
+
   setEnabled(flag) {
     this.enabled = Boolean(flag);
     if (!this.enabled) {
@@ -92,6 +103,10 @@ export class RoamController {
       if (e.code === 'KeyR' && !e.repeat) {
         this.resetToHeroShot();
         this.cb.onResetView?.();
+        return;
+      }
+      if (e.code === 'KeyP' && !e.repeat) {
+        this.cb.onSnapshot?.();
         return;
       }
       if (!this.enabled) return;
@@ -225,8 +240,9 @@ export class RoamController {
 
       const cosP = Math.cos(this.cameraPitch);
       const cx = this.x - (-Math.sin(this.cameraYaw) * cosP) * this.curDist + Math.cos(this.cameraYaw) * 0.45;
-      const cy = Math.max(getWalkableHeight(cx, this.z) + 1.2, this.y + 2.3 + Math.sin(this.cameraPitch) * this.curDist * -0.55);
       const cz = this.z - (-Math.cos(this.cameraYaw) * cosP) * this.curDist - Math.sin(this.cameraYaw) * 0.45;
+      const camGroundY = getWalkableHeight(cx, cz);
+      const cy = Math.max(camGroundY + 1.5, this.y + 2.3 + Math.sin(this.cameraPitch) * this.curDist * -0.55);
       camera.position.set(cx, cy, cz);
 
       const lookAheadX = this.x + (-Math.sin(this.cameraYaw)) * 38;
