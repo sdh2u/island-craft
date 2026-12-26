@@ -1,2 +1,3 @@
 three@0.188.0
 entry=three.module.js
+addons=GLTFLoader,BufferGeometryUtils,SkeletonUtils

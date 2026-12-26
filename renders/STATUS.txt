@@ -1,0 +1,7 @@
+GPU:
+|   0  NVIDIA L4                      Off |   00000000:00:03.0 Off |                    0 |
+OK hero_reference_view.png = 2580925 bytes
+OK island_coast_overlook.png = 2223314 bytes
+OK ghibli_showcase_4.5s.mp4 = 1360136 bytes
+RESULT=SUCCESS
+UNASSIGN_CALLED=TRUE

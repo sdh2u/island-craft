@@ -4,60 +4,51 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const srcBuildDir = path.join(rootDir, 'node_modules', 'three', 'build');
+const threeRoot = path.join(rootDir, 'node_modules', 'three');
 const outDir = path.join(rootDir, 'vendor', 'three');
 
-if (!fs.existsSync(srcBuildDir)) {
-  console.error('Error: node_modules/three/build not found. Run "npm install --save-dev three" first.');
+if (!fs.existsSync(threeRoot)) {
+  console.error('Error: node_modules/three not found. Run "npm install --save-dev three" first.');
   process.exit(1);
 }
 
-fs.mkdirSync(outDir, { recursive: true });
+const copies = [
+  { src: 'build/three.module.js', dst: 'three.module.js', required: true },
+  { src: 'build/three.core.js', dst: 'three.core.js', required: true },
+  { src: 'examples/jsm/loaders/GLTFLoader.js', dst: 'addons/loaders/GLTFLoader.js', required: true },
+  { src: 'examples/jsm/utils/BufferGeometryUtils.js', dst: 'addons/utils/BufferGeometryUtils.js', required: true },
+  { src: 'examples/jsm/utils/SkeletonUtils.js', dst: 'addons/utils/SkeletonUtils.js', required: true }
+];
 
-// Three.js 0.18x ships three.module.js + three.core.js; older versions use *.min.js.
-const candidates = fs.existsSync(path.join(srcBuildDir, 'three.module.min.js'))
-  ? ['three.module.min.js', 'three.core.min.js']
-  : ['three.module.js', 'three.core.js'];
-
-const copied = [];
-for (const name of candidates) {
-  const src = path.join(srcBuildDir, name);
-  if (!fs.existsSync(src)) {
-    if (name.startsWith('three.module.')) {
-      console.error(`Error: required module file missing: ${src}`);
+const results = [];
+for (const entry of copies) {
+  const srcPath = path.join(threeRoot, entry.src);
+  if (!fs.existsSync(srcPath)) {
+    if (entry.required) {
+      console.error(`Error: required file missing: ${srcPath}`);
       process.exit(1);
     }
     continue;
   }
-  const dest = path.join(outDir, name);
-  fs.copyFileSync(src, dest);
-  const stat = fs.statSync(dest);
+  const dstPath = path.join(outDir, entry.dst);
+  fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+  fs.copyFileSync(srcPath, dstPath);
+  const stat = fs.statSync(dstPath);
   if (stat.size <= 0) {
-    console.error(`Error: copied file is empty: ${dest}`);
+    console.error(`Error: copied file is empty: ${dstPath}`);
     process.exit(1);
   }
-  copied.push({ name, size: stat.size });
+  results.push({ dst: entry.dst, size: stat.size });
 }
 
-const mainName = candidates[0];
-const moduleContent = fs.readFileSync(path.join(outDir, mainName), 'utf8');
-if (moduleContent.includes('./three.core.js') && !copied.some((f) => f.name === 'three.core.js')) {
-  console.error('Error: three.module.js imports ./three.core.js, which was not copied.');
-  process.exit(1);
-}
-if (moduleContent.includes('./three.core.min.js') && !copied.some((f) => f.name === 'three.core.min.js')) {
-  console.error('Error: three.module.min.js imports ./three.core.min.js, which was not copied.');
-  process.exit(1);
-}
-
-const pkgJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'node_modules', 'three', 'package.json'), 'utf8'));
+const pkgJson = JSON.parse(fs.readFileSync(path.join(threeRoot, 'package.json'), 'utf8'));
 fs.writeFileSync(
   path.join(outDir, 'VERSION.txt'),
-  `three@${pkgJson.version}\nentry=${mainName}\n`,
+  `three@${pkgJson.version}\nentry=three.module.js\naddons=GLTFLoader,BufferGeometryUtils,SkeletonUtils\n`,
   'utf8'
 );
 
-console.log(`Vendored three@${pkgJson.version} into vendor/three/:`);
-for (const file of copied) {
-  console.log(`  - ${file.name} (${(file.size / 1024).toFixed(1)} KB)`);
+console.log(`Vendored three@${pkgJson.version} + GLTF addons into vendor/three/:`);
+for (const r of results) {
+  console.log(`  - ${r.dst} (${(r.size / 1024).toFixed(1)} KB)`);
 }
