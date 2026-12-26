@@ -125,15 +125,33 @@ export async function loadGhibliWorld(scene, skyPreset = SKY_PRESETS[0]) {
   const { mesh: terrainMesh, mat: terrainMat } = buildSmoothTerrainMesh(brushTex, terrainDataObj, skyPreset);
   scene.add(terrainMesh);
 
-  // Opaque anime turquoise ocean & calm mirror freshwater pond (clean Alpha ID = 0.55)
-  const oceanMat = createAnimeWaterMaterial(false, skyPreset);
+  // Submerged cove obstacles (wooden pier pilings, sailboat hull & shoreline rocks) for stylized contact foam rings!
+  const pierC = Math.cos(0.05);
+  const pierS = Math.sin(0.05);
+  const oceanObstacles = [];
+  for (const lz of [0.6, 5.2, 10.0, 15.6]) {
+    for (const lx of [-1.65, 1.65]) {
+      oceanObstacles.push({
+        x: 6.0 + lx * pierC + lz * pierS,
+        z: 96.5 - lx * pierS + lz * pierC,
+        r: 0.45
+      });
+    }
+  }
+  // Sailboat hull + coastal cove boulders
+  oceanObstacles.push({ x: 18.0, z: 112.0, r: 2.35 });
+  oceanObstacles.push({ x: -34.0, z: 84.0, r: 1.9 });
+  oceanObstacles.push({ x: 32.0, z: 88.0, r: 2.1 });
+
+  // Opaque 6-Layer Studio Ghibli anime turquoise ocean & mirror freshwater pond (Alpha ID = 0.45!)
+  const oceanMat = createAnimeWaterMaterial(false, skyPreset, terrainDataObj, cloudCubeTex, oceanObstacles);
   const oceanGeo = new THREE.PlaneGeometry(1400, 1400, 64, 64);
   oceanGeo.rotateX(-Math.PI / 2);
   const ocean = new THREE.Mesh(oceanGeo, oceanMat);
   ocean.position.y = SEA_LEVEL;
   scene.add(ocean);
 
-  const pondMat = createAnimeWaterMaterial(true, skyPreset);
+  const pondMat = createAnimeWaterMaterial(true, skyPreset, terrainDataObj, cloudCubeTex, []);
   const pondGeo = new THREE.CircleGeometry(1, 36);
   pondGeo.rotateX(-Math.PI / 2);
   const pond = new THREE.Mesh(pondGeo, pondMat);

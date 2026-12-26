@@ -407,7 +407,18 @@ class GhibliIslandApp {
         if (m.uniforms.uFogDensity) m.uniforms.uFogDensity.value = p.fogDensity;
       }
 
-      for (const wm of [this.worldAssets.oceanMat, this.worldAssets.pondMat]) {
+      for (const [wm, isPond] of [[this.worldAssets.oceanMat, false], [this.worldAssets.pondMat, true]]) {
+        wm.uniforms.uShallowColor.value.copy(isPond ? p.pondShallow : p.waterShallow);
+        wm.uniforms.uMidColor.value.copy(isPond ? p.pondMid : p.waterMid);
+        wm.uniforms.uDeepColor.value.copy(isPond ? p.pondDeep : p.waterDeep);
+        wm.uniforms.uFoamColor.value.copy(p.waterFoamColor);
+        wm.uniforms.uGlintCore.value.copy(p.waterGlintCore);
+        wm.uniforms.uGlintWarm.value.copy(p.waterGlintWarm);
+        wm.uniforms.uSkyTop.value.setHex(p.skyTop);
+        wm.uniforms.uSkyMid.value.setHex(p.skyMid);
+        wm.uniforms.uSkyHorizon.value.setHex(p.skyHorizon);
+        wm.uniforms.uCloudReflCol.value.copy(p.cloudBands[2]);
+        wm.uniforms.uCloudReflHi.value.copy(p.cloudBands[3]);
         wm.uniforms.uFogColor.value.setHex(p.fogColor);
         wm.uniforms.uFogDensity.value = p.fogDensity;
         wm.uniforms.uSunDir.value.copy(p.sunDir);
@@ -499,13 +510,16 @@ class GhibliIslandApp {
     this.lastTime = now;
     this.elapsed += dt;
 
-    // Continuous calm left-to-right summer wind drift for the 4-band cumulonimbus sky & high cirrus
+    // Continuous calm left-to-right summer wind drift for the 4-band cumulonimbus sky & water reflections!
+    const cloudYaw = -this.elapsed * 0.0085;
     this.skyDome.material.uniforms.uTime.value = this.elapsed;
-    this.skyDome.material.uniforms.uCloudYaw.value = -this.elapsed * 0.0085;
+    this.skyDome.material.uniforms.uCloudYaw.value = cloudYaw;
 
     if (this.worldAssets) {
       this.worldAssets.oceanMat.uniforms.uTime.value = this.elapsed;
+      this.worldAssets.oceanMat.uniforms.uCloudYaw.value = cloudYaw;
       this.worldAssets.pondMat.uniforms.uTime.value = this.elapsed;
+      this.worldAssets.pondMat.uniforms.uCloudYaw.value = cloudYaw;
       for (const fm of this.worldAssets.foliageMaterials) {
         fm.uniforms.uTime.value = this.elapsed;
       }

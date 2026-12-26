@@ -26,9 +26,9 @@ export const ALPHA_IDS = {
   SKY: 0.35,
   VILLAGE: 0.38,
   MOUNTAIN: 0.42,
+  WATER: 0.45,
   FOLIAGE: 0.48,
   PROP: 0.50,
-  WATER: 0.55,
   FLOWER: 0.56,
   // Gouache meadow & terrain (>= 0.60 — enables mid-distance Kuwahara brushstroke pass)
   GRASS_TERRAIN: 1.00
@@ -65,7 +65,17 @@ export const SKY_PRESETS = [
     mtnFogStrength: 0.40,
     // Painterly grading accents for post-processing (warm paper lift & cool ink shadow)
     paperTint: new THREE.Color(1.03, 1.01, 0.96),
-    inkShadowBias: new THREE.Color(-0.008, 0.004, 0.022)
+    inkShadowBias: new THREE.Color(-0.008, 0.004, 0.022),
+    // 6-Layer Ghibli Cel Water 3-band linear depth ramp (shallow mint-aqua -> mid sky-emerald -> deep ultramarine-cobalt)
+    waterShallow: new THREE.Color(0x68e2cf),
+    waterMid: new THREE.Color(0x34b8d6),
+    waterDeep: new THREE.Color(0x1b5ca4),
+    pondShallow: new THREE.Color(0x7ee0d4),
+    pondMid: new THREE.Color(0x4ebcd6),
+    pondDeep: new THREE.Color(0x2d78ad),
+    waterFoamColor: new THREE.Color(0xfcfdf8),
+    waterGlintCore: new THREE.Color(0xfffdf0),
+    waterGlintWarm: new THREE.Color(0xffe19c)
   },
   {
     id: 'morning',
@@ -94,7 +104,16 @@ export const SKY_PRESETS = [
     mtnFogColor: new THREE.Color(0xd5eae6),
     mtnFogStrength: 0.48,
     paperTint: new THREE.Color(1.04, 1.02, 0.96),
-    inkShadowBias: new THREE.Color(-0.006, 0.008, 0.024)
+    inkShadowBias: new THREE.Color(-0.006, 0.008, 0.024),
+    waterShallow: new THREE.Color(0x7ae8d8),
+    waterMid: new THREE.Color(0x49c6de),
+    waterDeep: new THREE.Color(0x2770b4),
+    pondShallow: new THREE.Color(0x8ce6dc),
+    pondMid: new THREE.Color(0x60c8de),
+    pondDeep: new THREE.Color(0x3b88b8),
+    waterFoamColor: new THREE.Color(0xfffef8),
+    waterGlintCore: new THREE.Color(0xfffef4),
+    waterGlintWarm: new THREE.Color(0xffe4a8)
   },
   {
     id: 'sunset',
@@ -123,7 +142,17 @@ export const SKY_PRESETS = [
     mtnFogColor: new THREE.Color(0xe6a886),
     mtnFogStrength: 0.46,
     paperTint: new THREE.Color(1.05, 0.99, 0.91),
-    inkShadowBias: new THREE.Color(0.006, -0.002, 0.024)
+    inkShadowBias: new THREE.Color(0.006, -0.002, 0.024),
+    // Sunset: warm amber-mint shallows -> luminous teal-lavender mid -> calm indigo-cobalt deep + golden-peach shimmer!
+    waterShallow: new THREE.Color(0x8cb8b6),
+    waterMid: new THREE.Color(0x5282a8),
+    waterDeep: new THREE.Color(0x2b3f74),
+    pondShallow: new THREE.Color(0x98baba),
+    pondMid: new THREE.Color(0x648eb0),
+    pondDeep: new THREE.Color(0x3b5084),
+    waterFoamColor: new THREE.Color(0xfff1dc),
+    waterGlintCore: new THREE.Color(0xffe49c),
+    waterGlintWarm: new THREE.Color(0xff967e)
   }
 ];
 
@@ -735,12 +764,12 @@ export function createCubemapSkyDome(cloudCubeTex = null, skyPreset = SKY_PRESET
         vec3 col = skyCol;
         float outAlphaId = ${ALPHA_IDS.SKY.toFixed(2)};
 
-        // 2a. Delicate thin high-altitude cirrus wisps drifting smoothly left-to-right with cubemap wind
+        // 2a. Delicate thin high-altitude cirrus wisps drifting smoothly left-to-right (seamless 3D projection, ZERO atan seam!)
         if (d.y > 0.22) {
-          float azSky = atan(d.x, -d.z);
-          vec2 cUv = vec2(azSky * 2.2 - uTime * 0.028, d.y * 5.8);
+          vec2 domeP = d.xz / (d.y + 0.38);
+          vec2 cUv = vec2(domeP.x * 1.15 - uTime * 0.024, domeP.y * 1.15 + uTime * 0.004);
           float cVal = cirrusStreaks(cUv);
-          float altFade = smoothstep(0.22, 0.34, d.y) * (1.0 - smoothstep(0.54, 0.76, d.y));
+          float altFade = smoothstep(0.22, 0.34, d.y) * (1.0 - smoothstep(0.54, 0.78, d.y));
           float streakMask = smoothstep(0.765, 0.790, cVal) * altFade;
           if (streakMask > 0.001) {
             col = mix(col, uBand3, streakMask * 0.55);
@@ -943,14 +972,59 @@ export function createPainterlyTerrainMaterial(brushTex, terrainDataObj, skyPres
   });
 }
 
-// Opaque Anime turquoise water shader writing clean Alpha ID = 0.55 (zero render-target alpha corruption!)
-export function createAnimeWaterMaterial(isPond = false, skyPreset = SKY_PRESETS[0]) {
+// Complete 6-Layer Studio Ghibli Anime Water Shader (Zero photo textures / Zero PBR EnvMap / Zero gritty ripples!):
+//   Layer 1 · Hand-painted gouache/cel color blocks only.
+//   Layer 2 · 3-Band Depth-based Color Ramp (Shallow mint-aqua -> Mid Ghibli sky-emerald -> Deep ultramarine-cobalt)
+//             computed from exact terrain heightfield depth (waterLevel - terrainHeight), synced to sky mood!
+//   Layer 3 · Stylized Shoreline & Obstacle Foam: counter-scrolling dual low-frequency 2D Simplex noise hard-cut
+//             via smoothstep around shorelines, coastal rocks, wooden pier pilings & sailboat hull + 2-3 periodic
+//             inward-pushing hand-drawn thin ripple rings with noise-varied stroke thickness!
+//   Layer 4 · Cel Specular & Ripples: ultra-gentle low-frequency broad vertex swell + dual scrolling normal ripples
+//             + hard-cut flat-elliptical hand-painted glints + backlit/sunset warm-gold & peach-pink shimmer ribbon
+//             + fwidth() automatic high-frequency horizon fade (zero distant flicker!).
+//   Layer 5 · Procedural Shallow Voronoi Caustics (warm-white/pale-gold net fading with water depth) + 3-tier
+//             Quantized Fresnel mixing sky gradient & drifting 4-band anime cloud silhouettes (zero planar mirror!).
+//   Layer 6 · Alpha Channel ID = 0.45 (skips Kuwahara blur & hero ink outline; inherits Painter Tone Curve + warm paper!).
+const MAX_WATER_OBSTACLES = 12;
+
+export function createAnimeWaterMaterial(
+  isPond = false,
+  skyPreset = SKY_PRESETS[0],
+  terrainDataObj = null,
+  cloudCubeTex = null,
+  obstacles = []
+) {
+  const obsVecs = [];
+  for (let i = 0; i < MAX_WATER_OBSTACLES; i++) {
+    const o = obstacles[i];
+    obsVecs.push(o ? new THREE.Vector4(o.x, o.z, o.r, 1.0) : new THREE.Vector4(0, 0, 0, 0));
+  }
+
   return new THREE.ShaderMaterial({
     transparent: false,
     uniforms: {
       uTime: { value: 0 },
-      uShallowColor: { value: new THREE.Color(isPond ? 0x76cde0 : 0x4cc4cf) },
-      uDeepColor: { value: new THREE.Color(isPond ? 0x4f9cc0 : 0x2284ae) },
+      uIsPond: { value: isPond ? 1.0 : 0.0 },
+      uShallowColor: { value: (isPond ? skyPreset.pondShallow : skyPreset.waterShallow).clone() },
+      uMidColor: { value: (isPond ? skyPreset.pondMid : skyPreset.waterMid).clone() },
+      uDeepColor: { value: (isPond ? skyPreset.pondDeep : skyPreset.waterDeep).clone() },
+      uFoamColor: { value: skyPreset.waterFoamColor.clone() },
+      uGlintCore: { value: skyPreset.waterGlintCore.clone() },
+      uGlintWarm: { value: skyPreset.waterGlintWarm.clone() },
+      uSkyTop: { value: new THREE.Color(skyPreset.skyTop) },
+      uSkyMid: { value: new THREE.Color(skyPreset.skyMid) },
+      uSkyHorizon: { value: new THREE.Color(skyPreset.skyHorizon) },
+      uCloudReflCol: { value: skyPreset.cloudBands[2].clone() },
+      uCloudReflHi: { value: skyPreset.cloudBands[3].clone() },
+      uCloudCube: { value: cloudCubeTex },
+      uHasCube: { value: cloudCubeTex ? 1.0 : 0.0 },
+      uCloudYaw: { value: 0.0 },
+      uTerrainData: { value: terrainDataObj ? terrainDataObj.texture : null },
+      uTerrainSize: { value: terrainDataObj ? terrainDataObj.size : 512 },
+      uHasTerrainData: { value: terrainDataObj ? 1.0 : 0.0 },
+      uWorldHalfSize: { value: WORLD_HALF_SIZE },
+      uObstacles: { value: obsVecs },
+      uObstacleCount: { value: Math.min(obstacles.length, MAX_WATER_OBSTACLES) },
       uFogColor: { value: new THREE.Color(skyPreset.fogColor) },
       uFogDensity: { value: skyPreset.fogDensity },
       uSunDir: { value: skyPreset.sunDir.clone() },
@@ -958,14 +1032,19 @@ export function createAnimeWaterMaterial(isPond = false, skyPreset = SKY_PRESETS
     },
     vertexShader: `
       uniform float uTime;
+      uniform float uIsPond;
       varying vec3 vWorldPos;
-      varying float vWave;
+      varying float vSwell;
       varying float vFogDepth;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        float w = sin(wp.x * 0.12 + uTime * 1.35) * 0.12 + cos(wp.z * 0.11 + uTime * 1.05) * 0.10;
-        wp.y += w * ${isPond ? '0.12' : '1.0'};
-        vWave = w;
+        // Layer 4 · Ultra-gentle low-frequency broad swell ONLY (zero sharp or choppy waves!)
+        float sw1 = sin(wp.x * 0.028 + wp.z * 0.016 + uTime * 0.62);
+        float sw2 = cos(wp.z * 0.024 - wp.x * 0.014 + uTime * 0.48);
+        float swell = sw1 * 0.55 + sw2 * 0.45;
+        float amp = mix(0.065, 0.010, uIsPond);
+        wp.y += swell * amp;
+        vSwell = swell;
         vWorldPos = wp.xyz;
         vec4 mv = viewMatrix * wp;
         vFogDepth = -mv.z;
@@ -973,30 +1052,340 @@ export function createAnimeWaterMaterial(isPond = false, skyPreset = SKY_PRESETS
       }
     `,
     fragmentShader: `
+      uniform float uTime;
+      uniform float uIsPond;
       uniform vec3 uShallowColor;
+      uniform vec3 uMidColor;
       uniform vec3 uDeepColor;
+      uniform vec3 uFoamColor;
+      uniform vec3 uGlintCore;
+      uniform vec3 uGlintWarm;
+      uniform vec3 uSkyTop;
+      uniform vec3 uSkyMid;
+      uniform vec3 uSkyHorizon;
+      uniform vec3 uCloudReflCol;
+      uniform vec3 uCloudReflHi;
+      uniform samplerCube uCloudCube;
+      uniform float uHasCube;
+      uniform float uCloudYaw;
+      uniform sampler2D uTerrainData;
+      uniform float uTerrainSize;
+      uniform float uHasTerrainData;
+      uniform float uWorldHalfSize;
+      uniform vec4 uObstacles[${MAX_WATER_OBSTACLES}];
+      uniform int uObstacleCount;
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
-      uniform float uTime;
+
       varying vec3 vWorldPos;
-      varying float vWave;
+      varying float vSwell;
       varying float vFogDepth;
+
+      float wHash21(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+
+      vec2 wHash22(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.xx + p3.yz) * p3.zy);
+      }
+
+      // Smooth C2 quintic value noise (clean broad painterly waves, zero gritty grain)
+      float wNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        return mix(
+          mix(wHash21(i), wHash21(i + vec2(1.0, 0.0)), u.x),
+          mix(wHash21(i + vec2(0.0, 1.0)), wHash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      // True 2D Simplex Noise (-1..+1) for smooth, round hand-painted anime shoreline foam & wave lines!
+      vec3 permute3(vec3 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
+      float snoise2D(vec2 v) {
+        const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
+        vec2 i  = floor(v + dot(v, C.yy));
+        vec2 x0 = v - i + dot(i, C.xx);
+        vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+        vec4 x12 = x0.xyxy + C.xxzz;
+        x12.xy -= i1;
+        i = mod(i, 289.0);
+        vec3 p = permute3(permute3(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
+        vec3 m = max(0.5 - vec3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0);
+        m = m * m;
+        m = m * m;
+        vec3 x = 2.0 * fract(p * C.www) - 1.0;
+        vec3 h = abs(x) - 0.5;
+        vec3 ox = floor(x + 0.5);
+        vec3 a0 = x - ox;
+        m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);
+        vec3 g;
+        g.x  = a0.x  * x0.x  + h.x  * x0.y;
+        g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+        return 130.0 * dot(m, g);
+      }
+
+      // Bilinear terrain height lookup for exact physical water depth (waterLevel - terrainHeight)
+      float sampleBedHeight(vec2 worldXZ) {
+        vec2 uv = (worldXZ + uWorldHalfSize) / (uWorldHalfSize * 2.0);
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return -6.0;
+        vec2 texel = uv * (uTerrainSize - 1.0);
+        vec2 i0 = floor(texel);
+        vec2 f = clamp(texel - i0, 0.0, 1.0);
+        vec2 i1 = min(i0 + 1.0, vec2(uTerrainSize - 1.0));
+        i0 = clamp(i0, vec2(0.0), vec2(uTerrainSize - 1.0));
+        vec2 inv = vec2(1.0 / uTerrainSize);
+        float h00 = texture2D(uTerrainData, (i0 + 0.5) * inv).r;
+        float h10 = texture2D(uTerrainData, (vec2(i1.x, i0.y) + 0.5) * inv).r;
+        float h01 = texture2D(uTerrainData, (vec2(i0.x, i1.y) + 0.5) * inv).r;
+        float h11 = texture2D(uTerrainData, (i1 + 0.5) * inv).r;
+        return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+      }
+
+      // Procedural animated Voronoi cell-edge caustics web (F2 - F1 crisp glowing filaments!)
+      float voronoiCausticsEdge(vec2 p, float t) {
+        vec2 n = floor(p);
+        vec2 f = fract(p);
+        float d1 = 8.0;
+        float d2 = 8.0;
+        for (int j = -1; j <= 1; j++) {
+          for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = wHash22(n + g);
+            o = 0.5 + 0.42 * sin(t * 0.85 + 6.28318 * o);
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < d1) {
+              d2 = d1;
+              d1 = d;
+            } else if (d < d2) {
+              d2 = d;
+            }
+          }
+        }
+        return sqrt(d2) - sqrt(d1);
+      }
+
+      // Dual-layer low-frequency scrolling wave field for calm normal perturbation
+      float dualRippleHeight(vec2 xz, float t) {
+        vec2 uvA = xz * 0.115 + vec2(t * 0.22, -t * 0.15);
+        vec2 uvB = xz * 0.082 + vec2(-t * 0.16, t * 0.20) + vec2(7.3, -4.1);
+        return wNoise(uvA) * 0.56 + wNoise(uvB) * 0.44;
+      }
+
       void main() {
-        float distFromCenter = length(vWorldPos.xz) / 148.0;
-        vec3 base = mix(uShallowColor, uDeepColor, clamp(${isPond ? '0.32 + vWave * 0.35' : 'distFromCenter'}, 0.0, 1.0));
-        // Clean hard anime foam crest band
-        float crest = smoothstep(0.13, 0.18, vWave + sin(vWorldPos.x * 0.07 + uTime) * 0.04);
-        base = mix(base, vec3(0.92, 0.98, 1.0), crest * ${isPond ? '0.14' : '0.34'});
-        // Crisp anime specular glint
-        vec3 vDir = normalize(cameraPosition - vWorldPos);
-        vec3 h = normalize(normalize(uSunDir) + vDir);
-        float spec = smoothstep(0.96, 0.985, max(h.y, 0.0));
-        base += uSunColor * spec * 0.42;
+        vec3 sunDir = normalize(uSunDir);
+        vec3 viewVec = cameraPosition - vWorldPos;
+        float viewDist = length(viewVec);
+        vec3 vDir = viewVec / max(viewDist, 0.0001);
+
+        // 1. Dual-layer low-frequency scrolling noise -> calm perturbed surface normal
+        float hC = dualRippleHeight(vWorldPos.xz, uTime);
+        float eps = 0.28;
+        float hX = dualRippleHeight(vWorldPos.xz + vec2(eps, 0.0), uTime);
+        float hZ = dualRippleHeight(vWorldPos.xz + vec2(0.0, eps), uTime);
+        float slopeAmp = mix(0.42, 0.28, uIsPond);
+        vec3 n = normalize(vec3((hC - hX) * slopeAmp, 1.0, (hC - hZ) * slopeAmp));
+        float ndv = clamp(dot(n, vDir), 0.0, 1.0);
+
+        // 2. LAYER 2 · 3-Band Depth-Based Color Ramp (Shallow mint-aqua -> Mid sky-emerald -> Deep ultramarine-cobalt!)
+        float waterDepth = 4.5;
+        if (uHasTerrainData > 0.5) {
+          float bedY = sampleBedHeight(vWorldPos.xz);
+          waterDepth = max(0.0, vWorldPos.y - bedY);
+        } else {
+          waterDepth = (uIsPond > 0.5) ? 0.9 : mix(0.4, 5.5, clamp(smoothstep(76.0, 210.0, length(vWorldPos.xz)), 0.0, 1.0));
+        }
+
+        // Exact 3 clear yet gracefully blended linear Ghibli depth color steps
+        float midCut  = mix(1.05, 0.52, uIsPond);
+        float deepCut = mix(2.85, 1.15, uIsPond);
+        float bandMid  = smoothstep(midCut * 0.55, midCut * 1.25, waterDepth);
+        float bandDeep = smoothstep(deepCut * 0.72, deepCut * 1.38, waterDepth);
+
+        vec3 base = mix(uShallowColor, uMidColor, bandMid);
+        base = mix(base, uDeepColor, bandDeep);
+
+        // Subtle warm seabed sand / earth see-through tint in shallow water when looking steeper down
+        float maxShallow = mix(3.2, 1.55, uIsPond);
+        vec3 bedTint = mix(vec3(0.76, 0.68, 0.42), vec3(0.42, 0.64, 0.52), uIsPond);
+        float seeThrough = (1.0 - smoothstep(0.04, maxShallow * 0.68, waterDepth)) * smoothstep(0.16, 0.76, ndv);
+        base = mix(base, mix(base, bedTint, 0.44), seeThrough);
+
+        // Subtle hand-painted cel ripple patch modulation
+        float celPatch = smoothstep(0.56, 0.60, hC + vSwell * 0.06);
+        base = mix(base, base * vec3(1.07, 1.08, 1.04) + vec3(0.010, 0.018, 0.020), celPatch * 0.38);
+
+        // 3. LAYER 5a · Shallow-Water Procedural Voronoi Caustics Web (暖白/淡金焦散网纹，透明度随水深衰减!)
+        float shallowMask = (1.0 - smoothstep(0.18, maxShallow * 0.90, waterDepth)) * smoothstep(0.01, 0.14, waterDepth);
+        if (shallowMask > 0.005) {
+          float cFreq = mix(0.62, 0.95, uIsPond);
+          vec2 caustUv = vWorldPos.xz * cFreq + n.xz * 0.45;
+          vec2 fwC = max(fwidth(caustUv), vec2(0.0001));
+          float fwCMax = max(fwC.x, fwC.y);
+          float caustVis = 1.0 - smoothstep(0.28, 0.85, fwCMax);
+
+          if (caustVis > 0.005) {
+            float e1 = voronoiCausticsEdge(caustUv + vec2(uTime * 0.08, -uTime * 0.06), uTime);
+            float e2 = voronoiCausticsEdge(caustUv * 1.18 + vec2(-uTime * 0.07, uTime * 0.09) + vec2(4.2, -3.1), uTime * 0.85);
+            float webEdge = min(e1, e2);
+            float webWidth = 0.085 + clamp(fwCMax * 0.12, 0.0, 0.06);
+            float causticNet = 1.0 - smoothstep(webWidth * 0.45, webWidth, webEdge);
+
+            vec3 causticCol = mix(vec3(0.99, 0.95, 0.78), uGlintCore, 0.35) * mix(vec3(1.0), uSunColor, 0.35);
+            float depthOpacity = shallowMask * mix(0.30, 0.76, smoothstep(0.12, 0.72, ndv)) * caustVis;
+            base = mix(base, base + causticCol * 0.62, causticNet * depthOpacity);
+          }
+        }
+
+        // 4. LAYER 5b · Quantized Fresnel Sky & Drifting Cloud Silhouette Reflection (阶梯化菲涅耳，零平面镜反射!)
+        vec3 reflDir = reflect(-vDir, n);
+        reflDir.y = max(reflDir.y, 0.02);
+        vec3 skyRefl = mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.28, reflDir.y));
+        skyRefl = mix(skyRefl, uSkyTop, smoothstep(0.22, 0.76, reflDir.y));
+
+        if (uHasCube > 0.5) {
+          float c = cos(uCloudYaw);
+          float s = sin(uCloudYaw);
+          vec3 cDir = vec3(reflDir.x * c - reflDir.z * s, reflDir.y, reflDir.x * s + reflDir.z * c);
+          vec4 cTex = textureCube(uCloudCube, cDir);
+          float cMask = smoothstep(0.42, 0.56, cTex.a);
+          if (cMask > 0.001) {
+            float cLuma = dot(cTex.rgb, vec3(0.299, 0.587, 0.114));
+            vec3 cSilhouette = mix(uCloudReflCol, uCloudReflHi, step(0.76, cLuma));
+            skyRefl = mix(skyRefl, cSilhouette, cMask * 0.78);
+          }
+        }
+
+        // Strict 3-tier Quantized Cel Fresnel (0.0 top-down see-through -> 0.24 mid -> 0.58 bright grazing reflection!)
+        // Keeps the 3-band turquoise-to-cobalt water depth colors rich while brightening grazing reflections cleanly!
+        float fresnelRaw = pow(1.0 - ndv, 3.0);
+        float fStep1 = smoothstep(0.16, 0.21, fresnelRaw);
+        float fStep2 = smoothstep(0.46, 0.52, fresnelRaw);
+        float quantFresnel = fStep1 * 0.24 + fStep2 * 0.34;
+        vec3 grazingSky = skyRefl * (1.0 + fStep2 * 0.08);
+        base = mix(base, grazingSky, quantFresnel);
+
+        // 5. LAYER 3 · Stylized Shoreline & Obstacle Foam + 2-3 Periodic Inward Hand-Drawn Wave Lines!
+        //    Combines shoreline depth AND submerged pier pilings / coastal rocks / sailboat hull proximity!
+        float foamDepth = waterDepth;
+        if (uIsPond < 0.5) {
+          for (int i = 0; i < ${MAX_WATER_OBSTACLES}; i++) {
+            if (i >= uObstacleCount) break;
+            vec4 ob = uObstacles[i];
+            if (ob.w > 0.5) {
+              float dObs = max(0.0, length(vWorldPos.xz - ob.xy) - ob.z);
+              foamDepth = min(foamDepth, dObs * 0.58);
+            }
+          }
+        }
+
+        float totalFoam = 0.0;
+        float foamZoneMax = mix(2.15, 0.85, uIsPond);
+        if (foamDepth < foamZoneMax) {
+          // Two counter-scrolling low-frequency 2D Simplex noise layers (反向缓慢移动!)
+          float fScale = mix(0.34, 0.62, uIsPond);
+          vec2 fUvA = vWorldPos.xz * fScale + vec2(uTime * 0.15, uTime * 0.11);
+          vec2 fUvB = vWorldPos.xz * (fScale * 0.84) + vec2(-uTime * 0.13, -uTime * 0.10) + vec2(5.2, -3.7);
+          float snA = snoise2D(fUvA);
+          float snB = snoise2D(fUvB);
+          float foamNoise = snA * 0.56 + snB * 0.44; // -1..+1 smooth organic round lobes
+
+          float fwFoam = max(fwidth(foamDepth), 0.008);
+          float foamVis = 1.0 - smoothstep(0.32, 0.90, max(fwidth(fUvA.x), fwidth(fUvA.y)));
+
+          // 3a. Crisp hand-painted round shoreline & obstacle foam collar (hard smoothstep edge — NEVER fuzzy!)
+          float foamThreshold = mix(0.34, 0.16, uIsPond);
+          float edgeAA = clamp(fwFoam * 1.15, 0.012, 0.055);
+          float foamBody = 1.0 - smoothstep(
+            foamThreshold - edgeAA,
+            foamThreshold + edgeAA,
+            foamDepth + foamNoise * mix(0.18, 0.09, uIsPond)
+          );
+
+          // 3b. 2-3 periodic thin hand-drawn surf ripple lines gently pushing INWARD toward the shore!
+          float surfFreq = mix(1.95, 3.60, uIsPond);
+          float wavePhase = foamDepth * surfFreq + uTime * mix(0.78, 0.52, uIsPond) + foamNoise * 0.52;
+          float fwWave = max(fwidth(wavePhase), 0.015);
+          float waveCycle = fract(wavePhase);
+          // Hand-drawn variable stroke thickness modulated softly by Simplex noise!
+          float strokeHalfW = (0.068 + 0.042 * (snA * 0.5 + 0.5)) * mix(1.0, 0.72, uIsPond);
+          float waveAA = clamp(fwWave * 1.1, 0.014, 0.09);
+          float distToLine = abs(waveCycle - 0.5);
+          float thinWaveLine = 1.0 - smoothstep(strokeHalfW - waveAA, strokeHalfW + waveAA, distToLine);
+          // Confine strictly to 2-3 neat lines in the shallow surf apron & taper cleanly before deep sea!
+          float surfEnvelope =
+            smoothstep(foamThreshold * 0.65, foamThreshold * 1.35, foamDepth) *
+            (1.0 - smoothstep(foamZoneMax * 0.58, foamZoneMax * 0.96, foamDepth));
+          // Slight noise breakup along lines so ripples look hand-inked instead of mechanical rings
+          float lineBreakup = smoothstep(-0.35, 0.05, snB + 0.35);
+          float rippleLines = thinWaveLine * surfEnvelope * lineBreakup * foamVis * mix(0.86, 0.52, uIsPond);
+
+          totalFoam = clamp(max(foamBody * mix(0.92, 0.62, uIsPond), rippleLines), 0.0, 0.95);
+          base = mix(base, uFoamColor, totalFoam);
+        }
+
+        // 6. LAYER 4 · Hand-painted Flat-Elliptical Cel Specular Glints (片状、扁椭圆反光斑 + 逆光暖金橘粉碎光带 + fwidth 消隐!)
+        //    Cleanly masked off the shoreline foam collar & ultra-shallow wet sand edge!
+        float openWaterMask = smoothstep(0.24, 0.68, waterDepth) * (1.0 - totalFoam * 0.92);
+        vec2 sunXZ = normalize(sunDir.xz + vec2(0.0001, 0.0));
+        vec2 sunRight = vec2(-sunXZ.y, sunXZ.x);
+
+        float scaleFreq = mix(0.36, 0.62, uIsPond);
+        vec2 ellipCoord = vec2(
+          dot(vWorldPos.xz, sunRight) * scaleFreq,
+          dot(vWorldPos.xz, sunXZ) * (scaleFreq * 3.35)
+        );
+
+        vec2 fwEllip = max(fwidth(ellipCoord), vec2(0.0001));
+        float fwMax = max(fwEllip.x, fwEllip.y);
+        float detailVis = 1.0 - smoothstep(0.30, 0.92, fwMax);
+        float aaEdge = clamp(fwMax * 0.14, 0.008, 0.06);
+
+        float dabA = wNoise(ellipCoord + vec2(uTime * 0.18, -uTime * 0.34));
+        float dabB = wNoise(ellipCoord * 1.65 + vec2(-uTime * 0.24, uTime * 0.28) + vec2(11.4, -6.2));
+        float dabField = dabA * 0.62 + dabB * 0.38;
+
+        float specAlign = max(dot(reflDir, sunDir), 0.0);
+        vec2 viewFlat = normalize(vec2(-vDir.x, -vDir.z) + vec2(0.0001, 0.0));
+        float backlit = max(dot(viewFlat, sunXZ), 0.0);
+        float sunsetFac = 1.0 - smoothstep(0.24, 0.56, sunDir.y);
+
+        float sunRoad = pow(backlit, mix(11.0, 5.5, sunsetFac)) * smoothstep(0.01, 0.24, 1.0 - vDir.y);
+        float glintEnv = clamp(pow(specAlign, mix(18.0, 9.0, sunsetFac)) * 1.45 + sunRoad * 0.95, 0.0, 1.0);
+
+        // Hard cel-cut flat elliptical hand-painted sparkles (ZERO continuous Phong glow!)
+        float outerDab = smoothstep(0.60 - aaEdge, 0.60 + aaEdge, dabField + glintEnv * 0.28 - 0.12) * step(0.10, glintEnv);
+        float coreDab  = smoothstep(0.71 - aaEdge, 0.71 + aaEdge, dabField + glintEnv * 0.32 - 0.10) * step(0.26, glintEnv);
+
+        vec2 dashUv = ellipCoord * vec2(0.82, 1.45) + vec2(uTime * 0.14, -uTime * 0.42);
+        float fwDash = max(max(fwidth(dashUv.x), fwidth(dashUv.y)), 0.0001);
+        float dashVis = 1.0 - smoothstep(0.28, 0.88, fwDash);
+        float dashN = wNoise(dashUv) * 0.58 + wNoise(dashUv * 1.85 + vec2(-uTime * 0.20, uTime * 0.24)) * 0.42;
+        float dashCut = smoothstep(0.56 - aaEdge, 0.56 + aaEdge, dashN + sunRoad * 0.26) * smoothstep(0.18, 0.55, sunRoad);
+
+        float warmShift = clamp(sunsetFac * 0.85 + smoothstep(0.55, 0.92, backlit) * 0.65, 0.0, 1.0);
+        vec3 outerGlintCol = mix(uGlintCore * 0.94, uGlintWarm, 0.45 + 0.55 * warmShift);
+        vec3 coreGlintCol  = mix(uGlintCore, mix(uGlintCore, uGlintWarm, 0.35), warmShift);
+
+        base = mix(base, outerGlintCol, clamp(outerDab * detailVis * 0.68 + dashCut * dashVis * 0.78, 0.0, 0.88) * openWaterMask);
+        base = mix(base, coreGlintCol, clamp(coreDab * detailVis * 0.92, 0.0, 0.96) * openWaterMask);
+
+        float steadyHorizonBand = sunRoad * (1.0 - detailVis) * (0.34 + 0.24 * sunsetFac) * openWaterMask;
+        base = mix(base, mix(outerGlintCol, coreGlintCol, 0.42), clamp(steadyHorizonBand, 0.0, 0.56));
+
+        // 7. Clean atmospheric distance perspective fog matching sky & distant mountain strip
         float fogF = 1.0 - exp(-pow(vFogDepth * uFogDensity, 2.0));
         base = mix(base, uFogColor, clamp(fogF, 0.0, 1.0));
-        // Linear RGB + Alpha ID = 0.55 (Water -> skip Kuwahara blur!)
+
+        // LAYER 6 · Linear RGB + Independent Alpha ID = 0.45 (skips Kuwahara blur & hero ink, keeps warm paper + painter tone!)
         gl_FragColor = vec4(base, ${ALPHA_IDS.WATER.toFixed(2)});
       }
     `

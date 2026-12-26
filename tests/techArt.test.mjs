@@ -19,7 +19,7 @@ import {
   sampleDistantMountainField,
   buildMountainHeightmapArray
 } from '../src/render/mountainPanorama.js';
-import { SKY_PRESETS, ALPHA_IDS, getHeroPartAlphaId } from '../src/render/ghibliShaders.js';
+import { SKY_PRESETS, ALPHA_IDS, getHeroPartAlphaId, createAnimeWaterMaterial } from '../src/render/ghibliShaders.js';
 import {
   WARM_INK_MULTIPLIER,
   HERO_ALPHA_THRESHOLD,
@@ -199,6 +199,28 @@ test('post-processing shader implements depth-aware warm ink (0.20, 0.14, 0.15),
   assert.ok(POST_PROCESS_FRAGMENT_SHADER.includes('dN < linDepthC - depthEps'));
   assert.ok(!POST_PROCESS_FRAGMENT_SHADER.includes('ACESFilmic'));
   assert.ok(!POST_PROCESS_FRAGMENT_SHADER.includes('tonemapping_fragment'));
+});
+
+test('6-layer Ghibli cel water implements 3-band depth ramp, Simplex foam + surf ripples, elliptical glints, Voronoi caustics, Quantized Fresnel & Alpha 0.45', () => {
+  assert.equal(ALPHA_IDS.WATER, 0.45);
+  const oceanMat = createAnimeWaterMaterial(false, SKY_PRESETS[0], null, null, [{ x: 6, z: 100, r: 0.45 }]);
+  const pondMat = createAnimeWaterMaterial(true, SKY_PRESETS[2]);
+  assert.equal(oceanMat.transparent, false);
+  assert.equal(pondMat.transparent, false);
+  assert.ok(oceanMat.fragmentShader.includes('snoise2D'));
+  assert.ok(oceanMat.fragmentShader.includes('rippleLines'));
+  assert.ok(oceanMat.fragmentShader.includes('uObstacles'));
+  assert.ok(oceanMat.fragmentShader.includes('dualRippleHeight'));
+  assert.ok(oceanMat.fragmentShader.includes('voronoiCausticsEdge'));
+  assert.ok(oceanMat.fragmentShader.includes('quantFresnel'));
+  assert.ok(oceanMat.fragmentShader.includes('fwidth(ellipCoord)'));
+  assert.ok(oceanMat.fragmentShader.includes('sunRoad'));
+  assert.ok(oceanMat.fragmentShader.includes('steadyHorizonBand'));
+  assert.ok(oceanMat.uniforms.uShallowColor && oceanMat.uniforms.uMidColor && oceanMat.uniforms.uDeepColor);
+  assert.ok(oceanMat.uniforms.uFoamColor && oceanMat.uniforms.uGlintCore && oceanMat.uniforms.uGlintWarm && oceanMat.uniforms.uCloudCube);
+  for (const preset of SKY_PRESETS) {
+    assert.ok(preset.waterShallow && preset.waterMid && preset.waterDeep && preset.waterFoamColor && preset.waterGlintCore && preset.waterGlintWarm);
+  }
 });
 
 test('every sky mood preset defines strictly 4 cloud bands, live mountain relighting, and painterly grading uniforms', () => {
